@@ -308,60 +308,36 @@ const STEPS = {
     writeSong(job, s);
     job.ver = (job.ver || 0) + 1;
   },
-  // The person's custom instructions, applied on top of the skill by a headless Claude agent.
-  // It may read the skill and HyperFrames docs, edit only this video's song.json / project files,
-  // and run exactly one command: the rebuild. Nothing else (no other shell, no edits to the skill).
+  // The person's custom instructions (and every change asked for later in the video's chat), applied
+  // on top of the skill after each build so they survive rebuilds.
   async custom(job) {
-    const ask = (job.opts.customPrompt || "").trim();
+    const ask = customText(job);
     if (!ask) return;
-    const ROOT = path.resolve(SK, "..");
-    const HFDIR = path.resolve(path.dirname(HF), "..");
-    const rebuild = `node ${path.join(SK, "build.mjs")} song.json --out project`;
-    const prompt = `You are customizing ONE guitar tab video, on top of the guitar-tab-video skill.
-
-Read the skill first: ${ROOT}/SKILL.md, plus ${ROOT}/references/song-format.md (song.json) and ${ROOT}/references/style.md (the look).
-Style keys and defaults: ${ROOT}/scripts/lib/geometry.mjs (DEFAULT_STYLE). How a scene is built: ${ROOT}/scripts/build.mjs.
-HyperFrames rules, if you edit compositions: ${HFDIR}/SKILL.md.
-
-This video's folder is the current directory:
-- song.json: the timed notes, header text and a "style" object of overrides. Changes here survive every rebuild, so prefer them: per-note "label", techniques, the style keys.
-- project/: the HyperFrames project built from song.json (index.html, compositions/*.html). Every rebuild overwrites it. Edit it only for things song.json can't express. Do it AFTER your last rebuild.
-- input/: the person's uploads. Do not touch them.
-
-To rebuild after editing song.json, run exactly: ${rebuild}
-
-How this runs: you are one step of the pipeline. Right after you, the pipeline runs the HyperFrames check and takes snapshot frames, so don't try to run those (they're blocked). You run again after every rebuild (cook, re-run, timing shift), so edits you make in project/ are re-applied each time.
-
-Rules:
-- Edit only files in this folder. Never edit the skill.
-- Don't render, install, download, or change the audio timing unless asked.
-- Keep every composition valid for HyperFrames: one paused GSAP timeline per composition, registered in window.__timelines; deterministic (no Math.random, no timers).
-- If something can't be done with these limits, say so plainly.
-
-The person's request:
-"""
-${ask}
-"""
-
-End with 2-5 short lines on exactly what you changed (or what you couldn't do and why).`;
-    const songBefore = fs.statSync(songPath(job)).mtimeMs;
-    const args = ["-p", prompt, "--output-format", "json",
-      "--allowedTools", "Read", "Glob", "Grep", "Edit", "Write", `Bash(${rebuild})`,
-      "--add-dir", ROOT, "--add-dir", HFDIR,
-      "--disallowedTools", `Edit(/${ROOT}/**)`, `Write(/${ROOT}/**)`, `Edit(/${HFDIR}/**)`, `Write(/${HFDIR}/**)`,
-      `Edit(/${path.join(job.dir, "input")}/**)`, `Write(/${path.join(job.dir, "input")}/**)`];
-    if (CONFIG.customModel) args.push("--model", CONFIG.customModel);
-    const r = await run(job, "custom instructions (Claude agent)", CLAUDE || "claude", args, {
-      json: true,
-      env: { PATH: `${path.dirname(process.execPath)}:${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` },
+    const r = await runAgent(job, "custom instructions (Claude agent)", agentPrompt(job, ask, { mode: "custom" }), { skill: false });
+    job.custom = { summary: r.summary, denied: r.denied, secs: r.secs };
+  },
+  // One turn of the video's chat: a change asked for after it cooked. With `skill`, the agent may also
+  // edit the skill itself (a backup is kept for Undo).
+  async revise(job) {
+    const turn = job.chat?.[job.chat.length - 1];
+    if (!turn || turn.role !== "you" || turn.done) return;
+    let backup = null;
+    if (turn.skill) backup = backupSkill(job);
+    const r = await runAgent(job, turn.skill ? "change (video + skill)" : "change (this video)", agentPrompt(job, turn.text, { mode: "revise", skill: turn.skill }), {
+      skill: turn.skill,
+      resume: job.claudeSession,
     });
-    if (r.is_error || r.result == null) throw new Error(`the custom-instructions agent failed: ${String(r.result || r.subtype || "no answer").slice(0, 300)}`);
-    job.custom = { summary: String(r.result).trim().slice(-1500), denied: (r.permission_denials || []).map((d) => d.tool_name), secs: Math.round((r.duration_ms || 0) / 1000) };
-    // edited song.json but forgot to rebuild: rebuild so the video matches
-    const neck = path.join(job.dir, "project/compositions/neck.html");
-    if (fs.statSync(songPath(job)).mtimeMs > songBefore && (!fs.existsSync(neck) || fs.statSync(songPath(job)).mtimeMs > fs.statSync(neck).mtimeMs)) {
-      await run(job, "rebuild after custom edits", "node", [path.join(SK, "build.mjs"), "song.json", "--out", "project"], { json: true });
+    if (r.session) job.claudeSession = r.session;
+    turn.done = true;
+    const reply = { role: "claude", text: r.summary, at: Date.now(), secs: r.secs, denied: r.denied };
+    if (backup) {
+      reply.skillChanged = diffSkill(backup);
+      reply.backup = backup.dir;
+      if (!reply.skillChanged.length) fs.rmSync(backup.dir, { recursive: true, force: true });
     }
+    job.chat.push(reply);
+    // video-only changes are remembered and re-applied after every rebuild; skill changes live in the skill now
+    if (!turn.skill) (job.revisions ||= []).push(turn.text);
     job.ver = (job.ver || 0) + 1;
   },
   async report(job) {
@@ -541,8 +517,118 @@ async function startRead(files, model) {
 }
 const pubRead = (r) => ({ id: r.id, status: r.status, pages: r.pages, elapsed: Math.round(((r.finished || Date.now()) - r.started) / 1000), text: r.text, meta: r.meta, notes: r.notes, techniques: r.techniques, warnings: r.warnings, error: r.error });
 
+// ---------------------------------------------------------------- Claude agent on a video (custom instructions + chat)
+const SKILL_ROOT = path.resolve(SK, "..");
+const HF_DIR = path.resolve(path.dirname(HF), "..");
+const REBUILD = `node ${path.join(SK, "build.mjs")} song.json --out project`;
+
+function customText(job) {
+  const parts = [];
+  if ((job.opts.customPrompt || "").trim()) parts.push(job.opts.customPrompt.trim());
+  if (job.revisions?.length) parts.push("Changes asked for after earlier cooks (apply all of them, in order; later ones win):\n" + job.revisions.map((x, i) => `${i + 1}. ${x}`).join("\n"));
+  return parts.join("\n\n");
+}
+
+function agentPrompt(job, ask, { mode, skill = false }) {
+  return `You are changing ONE guitar tab video${skill ? " AND the guitar-tab-video skill itself" : ", on top of the guitar-tab-video skill"}.
+
+Read the skill first: ${SKILL_ROOT}/SKILL.md, plus ${SKILL_ROOT}/references/song-format.md (song.json) and ${SKILL_ROOT}/references/style.md (the look).
+Style keys and defaults: ${SKILL_ROOT}/scripts/lib/geometry.mjs (DEFAULT_STYLE). How scenes are built: ${SKILL_ROOT}/scripts/build.mjs and scripts/lib/neck-svg.mjs.
+HyperFrames rules, if you edit compositions: ${HF_DIR}/SKILL.md.
+
+This video's folder is the current directory:
+- song.json: the timed notes, header text and a "style" object of overrides. Changes here survive every rebuild, so prefer them: per-note "label", techniques, the style keys.
+- project/: the HyperFrames project built from song.json (index.html, compositions/*.html). Every rebuild overwrites it. Edit it only for things song.json can't express, and do it AFTER your last rebuild.
+- input/: the person's uploads. Do not touch them.
+
+To rebuild after editing song.json${skill ? " or the skill" : ""}, run exactly: ${REBUILD}
+
+How this runs: you are one step of the pipeline. Right after you, it runs the HyperFrames check and takes snapshot frames, so don't try to run those (they're blocked). ${mode === "custom" ? "You run again after every rebuild (cook, re-run, timing shift), so edits you make in project/ are re-applied each time." : "This change is remembered for this video and re-applied after future rebuilds."}
+
+Rules:
+${skill
+    ? `- The person asked for the SKILL to change too, so every future video gets this. Make the general change in the skill (${SKILL_ROOT}: scripts/, references/, SKILL.md, README.md), keep it general (not tied to this song), and update SKILL.md / references so the instructions match the code. Then rebuild this video so it shows the change.
+- Don't touch the skill's config.json, node_modules or .git, and don't commit or push.`
+    : `- Edit only files in this folder. Never edit the skill.`}
+- Don't render, install, download, or change the audio timing unless asked.
+- Keep every composition valid for HyperFrames: one paused GSAP timeline per composition, registered in window.__timelines; deterministic (no Math.random, no timers).
+- If something can't be done with these limits, say so plainly.
+
+The person's request:
+"""
+${ask}
+"""
+
+End with 2-5 short lines on exactly what you changed${skill ? " (say which skill files)" : ""}, or what you couldn't do and why.`;
+}
+
+async function runAgent(job, label, prompt, { skill = false, resume = null } = {}) {
+  const deny = (dir) => [`Edit(/${dir}/**)`, `Write(/${dir}/**)`];
+  const args = ["-p", prompt, "--output-format", "json",
+    "--allowedTools", "Read", "Glob", "Grep", "Edit", "Write", `Bash(${REBUILD})`,
+    "--add-dir", SKILL_ROOT, "--add-dir", HF_DIR,
+    "--disallowedTools", ...deny(HF_DIR), ...deny(path.join(job.dir, "input")),
+    ...(skill ? [`Edit(/${SKILL_ROOT}/config.json)`, `Write(/${SKILL_ROOT}/config.json)`, ...deny(path.join(SKILL_ROOT, ".git")), ...deny(path.join(SKILL_ROOT, "scripts/node_modules"))] : deny(SKILL_ROOT))];
+  if (resume) args.push("--resume", resume);
+  if (CONFIG.customModel) args.push("--model", CONFIG.customModel);
+  const songBefore = fs.statSync(songPath(job)).mtimeMs;
+  const r = await run(job, label, CLAUDE || "claude", args, {
+    json: true,
+    env: { PATH: `${path.dirname(process.execPath)}:${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` },
+  });
+  if (r.is_error || r.result == null) throw new Error(`the Claude agent failed: ${String(r.result || r.subtype || "no answer").slice(0, 300)}`);
+  // edited song.json (or the skill) but didn't rebuild: rebuild so the video matches
+  const neck = path.join(job.dir, "project/compositions/neck.html");
+  const songNow = fs.statSync(songPath(job)).mtimeMs;
+  const stale = !fs.existsSync(neck) || (songNow > songBefore && songNow > fs.statSync(neck).mtimeMs);
+  // after a skill change always rebuild, unless the agent already rebuilt after its last edit
+  const skillNewer = skill && skillFiles(SKILL_ROOT).some((f) => fs.statSync(path.join(SKILL_ROOT, f)).mtimeMs > fs.statSync(neck).mtimeMs);
+  if (stale || skillNewer) {
+    await run(job, "rebuild after the agent's edits", "node", [path.join(SK, "build.mjs"), "song.json", "--out", "project"], { json: true });
+  }
+  return { summary: String(r.result).trim().slice(-2000), denied: (r.permission_denials || []).map((d) => d.tool_name), secs: Math.round((r.duration_ms || 0) / 1000), session: r.session_id };
+}
+
+// copy of the skill's own files (no node_modules / .git) so a skill change can be undone
+const skillFiles = (dir, base = dir) =>
+  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    if (["node_modules", ".git", "__pycache__", ".DS_Store"].includes(e.name)) return [];
+    const p = path.join(dir, e.name);
+    return e.isDirectory() ? skillFiles(p, base) : [path.relative(base, p)];
+  });
+function backupSkill(job) {
+  const dir = path.join(job.dir, "skill-backups", new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14));
+  const files = skillFiles(SKILL_ROOT);
+  for (const f of files) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.copyFileSync(path.join(SKILL_ROOT, f), path.join(dir, f));
+  }
+  return { dir, files };
+}
+function diffSkill(b) {
+  const now = skillFiles(SKILL_ROOT);
+  const changed = [];
+  for (const f of now) {
+    if (!b.files.includes(f)) changed.push({ file: f, kind: "added" });
+    else if (!fs.readFileSync(path.join(SKILL_ROOT, f)).equals(fs.readFileSync(path.join(b.dir, f)))) changed.push({ file: f, kind: "changed" });
+  }
+  for (const f of b.files) if (!now.includes(f)) changed.push({ file: f, kind: "deleted" });
+  return changed;
+}
+function undoSkill(reply) {
+  for (const c of reply.skillChanged || []) {
+    const live = path.join(SKILL_ROOT, c.file);
+    if (c.kind === "added") fs.rmSync(live, { force: true });
+    else {
+      fs.mkdirSync(path.dirname(live), { recursive: true });
+      fs.copyFileSync(path.join(reply.backup, c.file), live);
+    }
+  }
+  reply.undone = Date.now();
+}
+
 // ---------------------------------------------------------------- new video / re-run: read the form
-const withCustom = (job, steps) => (job.opts.customPrompt ? steps.flatMap((x) => (x === "build" ? ["build", "custom"] : [x])) : steps);
+const withCustom = (job, steps) => (customText(job) ? steps.flatMap((x) => (x === "build" ? ["build", "custom"] : [x])) : steps);
 const cookSteps = (job) => withCustom(job, job.opts.generate ? ["transcribe", "report", "build", "check", "snapshot", "pdf"] : ["parse", "sync", "build", "check", "snapshot", "pdf"]);
 
 // "Use for every new video": keep the custom instructions in config.json (customPrompt)
@@ -780,6 +866,18 @@ const server = http.createServer(async (req, res) => {
         pipeline(job, ["render"]);
       } else if (action === "preview") {
         pipeline(job, ["preview"]);
+      } else if (action === "revise") {
+        const text = String(body.text || "").trim().slice(0, 4000);
+        if (!text) return send(res, 400, { error: "Write what you want changed." });
+        if (!job.build) return send(res, 400, { error: "Cook the video first." });
+        (job.chat ||= []).push({ role: "you", text, skill: !!body.skill, at: Date.now() });
+        pipeline(job, ["revise", "check", "snapshot", "pdf"]);
+      } else if (action === "undoskill") {
+        const reply = (job.chat || [])[Number(body.index)];
+        if (!reply || !reply.skillChanged?.length || reply.undone) return send(res, 400, { error: "Nothing to undo there." });
+        undoSkill(reply);
+        save(job);
+        pipeline(job, ["build", ...(customText(job) ? ["custom"] : []), "check", "snapshot", "pdf"]);
       } else if (action === "stop") {
         job.proc?.kill("SIGTERM");
       } else return send(res, 404, { error: "unknown action" });

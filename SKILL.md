@@ -203,6 +203,12 @@ Follow the hyperframes work loop: run `hf preview --background` and give the per
   - It can run exactly one command, the rebuild. It cannot edit the skill or the uploads.
   - Its summary shows on the video's page. config.json `customModel` picks its model.
   - In chat, treat custom instructions the same way: per-video changes go in `song.json` "style" and note fields first, and project edits come after the last rebuild;
+- **Ask for changes** after a video cooks: a chat on the video's page.
+  - Each message runs a Claude agent on that same project, in the same conversation, so it can follow up on earlier turns. The check and frames then run again.
+  - Video-only changes are remembered (job `revisions`) and re-applied after every rebuild, together with the custom instructions.
+  - With **Also change the skill** ticked (it ticks itself when the message says "skill"), the agent may also edit the skill: code, SKILL.md, references and README, but never config.json or .git. The general change then reaches every future video.
+  - The skill is backed up into the video's `skill-backups/` first. The reply lists the changed skill files, and **Undo skill change** restores them and rebuilds the video.
+  - Skill changes are not committed or pushed automatically. Review the diff, then commit;
 - press **✏️ Edit & re-run** on any finished, failed or stopped video. It opens the same form already filled in. Change any setting or text, replace or remove files (files you don't replace are kept), then press Re-run to cook again in the same folder. The old MP4 stays until you render again;
 - open the tab PDF (made on every Cook), open the live preview, and render the MP4.
 

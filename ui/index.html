@@ -29,6 +29,13 @@
   h2 { font-size: 24px; margin: 0 0 4px; }
   h3 { font-size: 15px; margin: 0 0 12px; color: var(--gold2); text-transform: uppercase; letter-spacing: 1px; }
   .muted { color: var(--muted); }
+  .chat { display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 85%; padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; line-height: 1.45; }
+  .msg.you { align-self: flex-end; background: rgba(236,178,76,.14); border: 1px solid rgba(236,178,76,.45); }
+  .msg.claude { align-self: flex-start; background: rgba(255,255,255,.04); border: 1px solid var(--line); }
+  .msg .tag { margin-top: 6px; font-size: 12px; color: var(--gold2); }
+  .skillchg { margin-top: 8px; font-size: 13px; white-space: normal; }
+  button.small { padding: 4px 10px; font-size: 12px; margin-left: 6px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin-top: 18px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
@@ -207,7 +214,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const main = $("#main");
 let current = null, timer = null, lastVer = -1;
-const STEP_NAMES = { custom: "Custom (Claude)", pdf: "Tab PDF", transcribe: "Write tab from audio", report: "Check picture", parse: "Read tab", sync: "Sync to audio", shift: "Shift timing", build: "Build video", check: "Check", snapshot: "Frames", render: "Render MP4", preview: "Preview" };
+const STEP_NAMES = { revise: "Your change (Claude)", custom: "Custom (Claude)", pdf: "Tab PDF", transcribe: "Write tab from audio", report: "Check picture", parse: "Read tab", sync: "Sync to audio", shift: "Shift timing", build: "Build video", check: "Check", snapshot: "Frames", render: "Render MP4", preview: "Preview" };
 
 async function api(url, opts = {}) {
   const r = await fetch(url, opts);
@@ -481,6 +488,7 @@ function render(j) {
       <div class="frames">${j.snaps.filter(s => s.endsWith(".png")).map(s => `<figure><img src="${f("snaps/" + s)}" onclick="zoom(this.src)"><figcaption>${esc((s.match(/at-([\d.]+)s/) || [])[1] || "")}s</figcaption></figure>`).join("")}</div>
       <p style="margin-top:12px">Check: ${checkTxt}</p></div>` : ""}
 
+    ${j.build ? chatCard(j, busy) : ""}
     ${j.build ? `<div class="card"><h3>Finish</h3><div class="row">
       <button ${busy ? "disabled" : ""} onclick="act('preview')">Open live preview</button>
       ${j.previewUrl ? `<a href="${esc(j.previewUrl)}" target="_blank">${esc(j.previewUrl)}</a>` : ""}
@@ -490,6 +498,29 @@ function render(j) {
   `;
   const l = $("#log"); if (l) l.scrollTop = l.scrollHeight;
   const tt = $("#tabtxt"); if (tt) fetch(f("tab.txt")).then(r => r.text()).then(t => tt.textContent = t).catch(() => tt.textContent = "");
+}
+// ---- ask for changes after it cooked: a chat with Claude about this video (and, if asked, the skill)
+function chatCard(j, busy) {
+  const msgs = (j.chat || []).map((m, i) => m.role === "you"
+    ? `<div class="msg you"><div>${esc(m.text)}</div>${m.skill ? `<div class="tag">also change the skill</div>` : ""}</div>`
+    : `<div class="msg claude"><div>${md(m.text)}</div>${m.skillChanged?.length ? `<div class="skillchg"><b>Skill ${m.undone ? "change undone" : "changed"}</b> (every future video): ${m.skillChanged.map(c => `<code>${esc(c.file)}</code> <span class="muted">${c.kind}</span>`).join(", ")}
+          ${m.undone ? "" : `<button class="small" ${busy ? "disabled" : ""} onclick="if(confirm('Undo this change to the skill? This video is rebuilt without it.'))act('undoskill',{index:${i}})">Undo skill change</button>`}</div>` : ""}${m.denied?.length ? `<div class="hint">Blocked by its limits: ${esc(m.denied.join(", "))}</div>` : ""}</div>`).join("");
+  const waiting = busy && j.step === "revise";
+  return `<div class="card"><h3>Ask for changes</h3>
+    <div class="chat">${msgs || `<div class="hint">Tell Claude what to change in this video, for example "make the bends bigger", "label the solo's first note Intro" or "the comet should be blue". It edits this project, then the check and frames run again. Changes are remembered and re-applied if you rebuild.</div>`}
+      ${waiting ? `<div class="msg claude"><div class="muted">Working on it… (a minute or two)</div></div>` : ""}</div>
+    <textarea id="chatText" placeholder="What should change?" ${busy ? "disabled" : ""} oninput="if(/\\bskill\\b/i.test(this.value))$('#chatSkill').checked=true" style="min-height:70px;font-family:inherit;margin-top:10px"></textarea>
+    <div class="row" style="margin-top:8px;justify-content:space-between">
+      <label style="margin:0;font-weight:400;display:flex;gap:6px;align-items:center"><input type="checkbox" id="chatSkill" style="width:auto;margin:0"> Also change the skill, so every future video gets this</label>
+      <button class="primary" ${busy ? "disabled" : ""} onclick="sendChat()">Send</button></div>
+    <div class="hint">With the skill box ticked, Claude may edit the skill itself (code and instructions). The skill is backed up first, and you can undo it. Skill changes are not committed or pushed for you.</div></div>`;
+}
+// Claude's replies: escape, then **bold** and `code`
+const md = (t) => esc(String(t || "").trim()).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+function sendChat() {
+  const text = $("#chatText").value.trim();
+  if (!text) return;
+  act("revise", { text, skill: $("#chatSkill").checked });
 }
 async function act(a, body = {}) {
   try { await api(`/api/jobs/${current}/${a}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); lastVer = -1; refresh(); }
