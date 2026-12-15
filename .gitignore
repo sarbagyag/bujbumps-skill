@@ -1,0 +1,31 @@
+# per-person settings (paths, your handle): copy config.example.json or run setup.sh
+config.json
+
+# reinstalled by setup.sh / npm install
+node_modules/
+scripts/node_modules/
+
+# anything made while testing
+tab-videos/
+_downloads/
+_tabimages/
+
+# video and audio files never go in git (any case: .MP4, .Mp3 ...)
+*.[mM][pP]4
+*.[mM]4[vV]
+*.[mM][oO][vV]
+*.[wW][eE][bB][mM]
+*.[mM][kK][vV]
+*.[aA][vV][iI]
+*.[mM][pP]3
+*.[wW][aA][vV]
+*.[mM]4[aA]
+*.[fF][lL][aA][cC]
+*.[oO][gG][gG]
+*.[oO][pP][uU][sS]
+*.[aA][aA][cC]
+*.[aA][iI][fF][fF]
+*.[aA][iI][fF]
+.DS_Store
+__pycache__/
+*.pyc

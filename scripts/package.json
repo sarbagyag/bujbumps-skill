@@ -1,0 +1,8 @@
+{
+  "name": "guitar-tab-video-scripts",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@coderline/alphatab": "1.9.0"
+  }
+}

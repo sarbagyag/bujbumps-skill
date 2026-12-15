@@ -1,0 +1,11 @@
+{
+  "style": {
+    "guitarText": "@yourhandle"
+  },
+  "transcribePython": "",
+  "cacheDir": "~/.cache/guitar-tab-video",
+  "hyperframesCli": "~/.claude/skills/hyperframes/scripts/plugin-cli.mjs",
+  "python": "python3",
+  "claude": "claude",
+  "ytdlp": "yt-dlp"
+}

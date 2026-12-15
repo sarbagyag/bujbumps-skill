@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tab Video Kitchen</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #1b1c33; --panel: #24254a; --panel2: #2b2c55; --line: #3a3b66;
+    --text: #ebdac3; --muted: #a49c8f; --gold: #ecb24c; --gold2: #fbd38a;
+    --ok: #7bd389; --bad: #ff7a6b; --warn: #f5c26b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(1200px 700px at 0% 100%, #3a2724 0%, transparent 60%), var(--bg);
+    color: var(--text); font: 15px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; min-height: 100vh; }
+  header { display: flex; align-items: center; gap: 12px; padding: 18px 28px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 20px; margin: 0; letter-spacing: .2px; }
+  header .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 14px var(--gold); }
+  header .sub { color: var(--muted); font-size: 13px; }
+  .wrap { display: grid; grid-template-columns: 250px 1fr; min-height: calc(100vh - 64px); }
+  aside { border-right: 1px solid var(--line); padding: 18px 14px; }
+  aside button.new { width: 100%; }
+  aside ul { list-style: none; margin: 16px 0 0; padding: 0; }
+  aside li { padding: 9px 10px; border-radius: 8px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+  aside li:hover, aside li.on { background: var(--panel); }
+  aside li .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  main { padding: 26px 32px 60px; max-width: 1180px; }
+  h2 { font-size: 24px; margin: 0 0 4px; }
+  h3 { font-size: 15px; margin: 0 0 12px; color: var(--gold2); text-transform: uppercase; letter-spacing: 1px; }
+  .muted { color: var(--muted); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin-top: 18px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; }
+  label b { color: var(--text); font-weight: 600; }
+  input[type=text], select, textarea { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+    border-radius: 9px; padding: 9px 11px; font: inherit; }
+  textarea { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; min-height: 160px; white-space: pre; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); }
+  .drop { border: 1.5px dashed var(--line); border-radius: 12px; padding: 16px; text-align: center; cursor: pointer;
+    background: rgba(0,0,0,.12); transition: border-color .15s, background .15s; min-height: 92px;
+    display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+  .drop:hover, .drop.over { border-color: var(--gold); background: rgba(236,178,76,.06); }
+  .drop.has { border-style: solid; border-color: var(--gold); }
+  .drop .name { color: var(--gold2); font-weight: 600; word-break: break-all; }
+  .drop input { display: none; }
+  .linkbox { margin-top: 14px; padding: 14px; border-radius: 12px; background: rgba(0,0,0,.12); border: 1px solid var(--line); }
+  .linkrow { display: grid; grid-template-columns: 1fr 110px 110px auto; gap: 8px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 8px; }
+  .bar > i { display: block; height: 100%; background: linear-gradient(90deg, #e0a23a, #fbd38a); transition: width .3s; }
+  audio { width: 100%; margin-top: 8px; color-scheme: dark; }
+  .genbox { border: 1.5px solid var(--gold); border-radius: 12px; padding: 16px; text-align: center; background: rgba(236,178,76,.06);
+    display: flex; flex-direction: column; gap: 6px; }
+  .genbox .name { color: var(--gold2); font-weight: 600; }
+  .req { color: var(--gold); }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 9px 14px;
+    font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--gold); }
+  button.primary { background: linear-gradient(180deg, #f6c66a, #e0a23a); color: #2a1d08; border: 0; font-weight: 700; padding: 11px 22px; }
+  button.primary:hover { filter: brightness(1.06); }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+  .tabs button { padding: 5px 11px; font-size: 13px; }
+  .tabs button.on { border-color: var(--gold); color: var(--gold2); }
+  details summary { cursor: pointer; color: var(--muted); margin-top: 14px; }
+  .steps { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .step { padding: 6px 12px; border-radius: 999px; font-size: 13px; border: 1px solid var(--line); color: var(--muted); }
+  .step.running { border-color: var(--gold); color: var(--gold2); animation: pulse 1.2s infinite; }
+  .step.done { border-color: #4b7a55; color: var(--ok); }
+  .step.error { border-color: #8a3f36; color: var(--bad); }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 4px rgba(236,178,76,.18); } }
+  .pill { font-size: 12px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .pill.done { color: var(--ok); border-color: #4b7a55; } .pill.running { color: var(--gold2); border-color: var(--gold); }
+  .pill.error { color: var(--bad); border-color: #8a3f36; }
+  pre.log { background: #12132a; border-radius: 10px; padding: 12px; max-height: 260px; overflow: auto; font-size: 12px; color: #c9c2b6; white-space: pre-wrap; }
+  .stat { font-size: 26px; font-weight: 700; }
+  .good { color: var(--ok); } .meh { color: var(--warn); } .badc { color: var(--bad); }
+  .imgbox { max-height: 640px; overflow: auto; border-radius: 10px; border: 1px solid var(--line); background: #0d0e1e; }
+  .imgbox img { width: 100%; display: block; }
+  .frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+  .frames figure { margin: 0; } .frames img { width: 100%; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; }
+  .frames figcaption { font-size: 12px; color: var(--muted); text-align: center; margin-top: 3px; }
+  video { width: 100%; max-width: 380px; border-radius: 12px; border: 1px solid var(--line); background: #000; }
+  .err { background: rgba(255,122,107,.1); border: 1px solid #8a3f36; color: #ffc1b8; border-radius: 10px; padding: 10px 12px; margin-top: 12px; }
+  .hint { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  #zoom { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; align-items: center; justify-content: center; z-index: 9; cursor: zoom-out; }
+  #zoom img { max-height: 94vh; max-width: 94vw; border-radius: 10px; }
+  a { color: var(--gold2); }
+  .empty { text-align: center; color: var(--muted); padding: 60px 0; }
+</style>
+</head>
+<body>
+<header><div class="dot"></div><h1>Tab Video Kitchen</h1><span class="sub">song + tab → vertical guitar tutorial video</span></header>
+<div class="wrap">
+  <aside>
+    <button class="new primary" onclick="showForm()">+ New video</button>
+    <ul id="jobs"></ul>
+  </aside>
+  <main id="main"></main>
+</div>
+<div id="zoom" onclick="this.style.display='none'"><img></div>
+
+<template id="formTpl">
+  <h2>New video</h2>
+  <div class="muted">Fields marked <span class="req">*</span> are needed. Everything else is optional.</div>
+  <form id="f">
+    <div class="card">
+      <h3>Files</h3>
+      <div class="grid3">
+        <div><label><b>Song audio</b> <span class="req">*</span></label>
+          <div class="drop" data-for="audio"><input type="file" name="audio" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg"><div class="name"></div><div class="muted">mp3 · wav · m4a · flac. Drop or click</div></div></div>
+        <div><label><b>Logo</b> (optional)</label>
+          <div class="drop" data-for="logo"><input type="file" name="logo" accept="image/*"><div class="name"></div><div class="muted">band / brand mark, shown top left</div></div></div>
+        <div><label><b>Artist silhouette</b> (optional)</label>
+          <div class="drop" data-for="silhouette"><input type="file" name="silhouette" accept="image/*"><div class="name"></div><div class="muted">a photo of the artist (or a cut-out PNG). Shown as is, faded, behind the neck</div></div></div>
+      </div>
+      <div class="linkbox">
+        <label><b>…or get the audio from a link</b> <span class="muted">YouTube, SoundCloud, Bandcamp… (yt-dlp)</span></label>
+        <div class="linkrow">
+          <input type="text" id="dlUrl" placeholder="https://www.youtube.com/watch?v=…">
+          <input type="text" id="dlFrom" placeholder="from 1:25" title="Start of the clip (m:ss). Leave empty for the beginning">
+          <input type="text" id="dlTo" placeholder="to 2:10" title="End of the clip (m:ss). Leave empty for the end">
+          <button type="button" id="dlBtn">Fetch audio</button>
+        </div>
+        <div id="dlStatus" class="hint">Only the from-to part is downloaded, and the video then covers exactly that clip. Use audio you have the rights to.</div>
+        <input type="hidden" name="audioFetch">
+      </div>
+      <div style="margin-top:14px">
+        <label><b>Tab</b> <span class="req">*</span></label>
+        <div class="tabs"><button type="button" class="on" data-mode="file">Upload file</button><button type="button" data-mode="paste">Paste text tab</button><button type="button" data-mode="images">📷 Read from images</button><button type="button" data-mode="generate">✨ Generate from audio</button></div>
+        <input type="hidden" name="tabSource">
+        <input type="hidden" name="tabMode" value="file">
+        <div id="tabFileBox"><div class="drop" data-for="tab"><input type="file" name="tab" accept=".gp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.tex,.txt,.tab,.md"><div class="name"></div>
+          <div class="muted">Guitar Pro (.gp .gp5 .gpx) or MusicXML is most accurate. A .txt tab also works</div></div></div>
+        <div id="tabPasteBox" style="display:none"><textarea name="tabText" placeholder="e|-----------------|&#10;B|--12b14--(12)r12-|&#10;G|-------11-9~~----|&#10;D|-----------------|&#10;A|-----------------|&#10;E|-----------------|"></textarea></div>
+        <div id="tabImgBox" style="display:none">
+          <div class="drop" data-for="tabImages"><input type="file" id="tabImages" multiple accept="image/*"><div class="name"></div>
+            <div class="muted">Screenshots, scans or phone photos of the tab. Several pages are read in order (name them page1, page2…)</div></div>
+          <div class="row" style="margin-top:10px"><button type="button" id="readBtn">Read the tab</button>
+            <select id="readModel" style="width:auto"><option value="">Claude Code default model</option><option value="opus">Opus</option></select></div>
+          <div id="readStatus" class="hint">A Claude agent reads the pictures and writes a text tab. You check it in the Paste box before cooking. It takes a few minutes and uses your Claude Code plan.</div>
+        </div>
+        <div id="tabGenBox" style="display:none" class="genbox"><div class="name">No tab? It will be written from the song.</div>
+          <div class="muted">Demucs pulls the guitar out of the mix, Basic Pitch transcribes it, then each note gets a playable string and fret.<br>
+          You get a <b>draft</b> tab plus the video. Check octaves and fingering by ear. Clean, single-guitar parts work best.<br>Set "Part starts/ends at" below to transcribe just one section.</div>
+          <div class="grid2" style="margin-top:12px;text-align:left">
+            <div><label><b>Which part?</b></label><select name="part">
+              <option value="lead">Solo / lead: one note at a time, rhythm guitar left out</option>
+              <option value="all">Riff / whole part: chords and rhythm too</option></select>
+              <div class="hint">The guitar stem holds lead and rhythm together. "Solo / lead" keeps the top single-note line (about 4× fewer wrong notes on a solo).</div></div>
+            <div><label><b>Guitar separator</b></label><select name="separator">
+              <option value="demucs">Demucs htdemucs_6s (default)</option>
+              <option value="roformer">BS-RoFormer-SW (slower; try it if Demucs sounds muddy)</option></select></div>
+          </div></div>
+        <div id="trackBox" style="display:none;margin-top:10px"><label><b>Which track?</b></label><select name="track"></select></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Header</h3>
+      <div class="grid3">
+        <div><label><b>Song title</b> <span class="req">*</span></label><input type="text" name="title" placeholder="Timi Bhane"></div>
+        <div><label><b>Artist</b></label><input type="text" name="artist" placeholder="Albatross"></div>
+        <div><label><b>Section</b></label><input type="text" name="section" placeholder="Guitar Solo"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Help the sync</h3>
+      <div class="grid3">
+        <div><label><b>Part starts at</b> (m:ss)</label><input type="text" name="from" placeholder="e.g. 2:10"><div class="hint">Roughly where the tab begins in the song. Leave empty if the audio is just this part.</div></div>
+        <div><label><b>Part ends at</b> (m:ss)</label><input type="text" name="to" placeholder="e.g. 2:55"></div>
+        <div><label><b>Tuning</b></label><select name="tuning">
+          <option value="auto" id="tuneAuto">From the tab file</option><option value="standard">Standard (E A D G B E)</option>
+          <option value="dropd">Drop D</option><option value="halfdown">Half-step down (Eb)</option><option value="dropcs">Drop C#</option>
+          <option value="wholedown">Whole-step down (D)</option><option value="dropc">Drop C</option><option value="csstandard">C# standard</option>
+          <option value="dropb">Drop B</option><option value="cstandard">C standard</option></select></div>
+      </div>
+      <details><summary>More options</summary>
+        <div class="grid3" style="margin-top:12px">
+          <div><label><b>Guitar-only stem</b> (big accuracy boost)</label>
+            <div class="drop" data-for="stem"><input type="file" name="stem" accept="audio/*"><div class="name"></div><div class="muted">isolated guitar track</div></div></div>
+          <div><label><b>Count-in</b></label>
+            <div class="row"><input type="checkbox" name="countIn" id="ci"><label for="ci" style="margin:0">show count-in</label></div>
+            <input type="text" name="countText" placeholder="Solo starts in" style="margin-top:8px"></div>
+          <div><label><b>Text on the guitar</b></label><input type="text" name="guitarText" placeholder="@yourhandle">
+            <div class="hint">Printed in gold on the body and headstock. Clear it for none.</div></div>
+          <div><label><b>Bouncing ball</b></label><select name="comet"><option value="on">On: a glowing ball hops note to note</option><option value="off">Off</option></select></div>
+          <div><label><b>Snap to the beat</b></label>
+            <div class="row"><input type="checkbox" name="quantize" id="qz"><label for="qz" style="margin:0">snap notes to the 16th grid</label></div>
+            <div class="hint">Helps tightly played parts. Leave it off for loose or rubato playing.</div></div>
+        </div>
+      </details>
+    </div>
+    <div id="formErr"></div>
+    <div class="row" style="margin-top:20px"><button class="primary" type="submit">Cook it</button><span class="muted">It takes about a minute: parse → sync → build → check → frames.</span></div>
+  </form>
+</template>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const main = $("#main");
+let current = null, timer = null, lastVer = -1;
+const STEP_NAMES = { pdf: "Tab PDF", transcribe: "Write tab from audio", report: "Check picture", parse: "Read tab", sync: "Sync to audio", shift: "Shift timing", build: "Build video", check: "Check", snapshot: "Frames", render: "Render MP4", preview: "Preview" };
+
+async function api(url, opts = {}) {
+  const r = await fetch(url, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+async function loadJobs() {
+  const list = await api("/api/jobs");
+  $("#jobs").innerHTML = list.map(j => `<li class="${current === j.id ? "on" : ""}" onclick="openJob('${j.id}')"><span class="t">${esc(j.title || j.id)}</span><span class="pill ${j.status}">${j.mp4 ? "mp4" : j.status}</span></li>`).join("") || `<li class="muted">No videos yet</li>`;
+}
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function showForm(job) {
+  current = null; clearInterval(timer); loadJobs();
+  main.innerHTML = ""; main.append($("#formTpl").content.cloneNode(true));
+  const f = $("#f");
+  f.querySelectorAll(".drop").forEach(d => {
+    const inp = d.querySelector("input");
+    d.onclick = () => inp.click();
+    const show = () => { const file = inp.files[0], n = inp.files.length; d.classList.toggle("has", !!file); d.querySelector(".name").textContent = n > 1 ? `${n} images: ${[...inp.files].map(x => x.name).join(", ")}` : file ? file.name : ""; if (inp.name === "tab") tracks(file); };
+    inp.onchange = show;
+    d.ondragover = e => { e.preventDefault(); d.classList.add("over"); };
+    d.ondragleave = () => d.classList.remove("over");
+    d.ondrop = e => { e.preventDefault(); d.classList.remove("over"); inp.files = e.dataTransfer.files; show(); };
+  });
+  setupFetch(f);
+  setupRead(f);
+  if (!job) api("/api/defaults").then(d => { if (!f.guitarText.value) f.guitarText.value = d.guitarText || ""; }).catch(() => {});
+  f.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+    f.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+    $("#tabFileBox").style.display = b.dataset.mode === "file" ? "" : "none";
+    $("#tabPasteBox").style.display = b.dataset.mode === "paste" ? "" : "none";
+    $("#tabGenBox").style.display = b.dataset.mode === "generate" ? "" : "none";
+    $("#tabImgBox").style.display = b.dataset.mode === "images" ? "" : "none";
+    f.tabMode.value = b.dataset.mode === "images" ? "paste" : b.dataset.mode;
+    if (b.dataset.mode !== "paste") f.tabSource.value = "";
+    $("#tuneAuto").textContent = b.dataset.mode === "generate" ? "Detect from the audio" : "From the tab file";
+    if (b.dataset.mode !== "file") { f.tab.value = ""; f.querySelector('[data-for=tab]').classList.remove("has"); f.querySelector('[data-for=tab] .name').textContent = ""; $("#trackBox").style.display = "none"; }
+    if (b.dataset.mode !== "paste") f.tabText.value = "";
+  });
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const btn = f.querySelector("button[type=submit]"); btn.disabled = true; $("#formErr").innerHTML = "";
+    if ($("#readDone") && f.tabMode.value !== "paste") $("#readDone").remove();
+    try {
+      const fd = new FormData(f);
+      const { id } = await api(job ? `/api/jobs/${job.id}/rerun` : "/api/jobs", { method: "POST", body: fd });
+      openJob(id);
+    } catch (err) { $("#formErr").innerHTML = `<div class="err">${esc(err.message)}</div>`; btn.disabled = false; }
+  };
+  if (job) prefill(f, job);
+}
+
+// ---- edit & re-run: the same form, filled in from the video; files not replaced are kept
+async function editJob(id) {
+  try { showForm(await api(`/api/jobs/${id}`)); } catch (err) { alertBox(err.message); }
+}
+function alertBox(msg) { const e = $("#formErr") || main; e.insertAdjacentHTML("afterbegin", `<div class="err">${esc(msg)}</div>`); }
+async function prefill(f, j) {
+  const o = j.opts || {}, inp = j.inputs || {};
+  const h2 = main.querySelector("h2");
+  h2.textContent = `Edit & re-run: ${o.title || ""}`;
+  h2.insertAdjacentHTML("afterend", `<div class="hint" style="margin:-4px 0 10px">Change anything, then press <b>Re-run</b>. Files you don't replace are kept. It cooks again in <code>${esc(j.dir)}</code>; render the MP4 again afterwards. <a href="#" onclick="openJob('${j.id}');return false">Cancel</a></div>`);
+  const set = (n, v) => { if (f[n] && v != null) f[n].value = v; };
+  set("title", o.title); set("artist", o.artist); set("section", o.section);
+  set("from", o.from ?? ""); set("to", o.to ?? ""); set("tuning", o.tuning || "auto");
+  f.countIn.checked = !!o.countText; set("countText", o.countText || "");
+  f.quantize.checked = !!o.quantize;
+  set("guitarText", o.guitarText ?? "");
+  set("comet", o.comet === false ? "off" : "on");
+  set("part", o.part || "lead"); set("separator", o.separator || "demucs");
+  const keep = (kind, file, removable) => {
+    const d = f.querySelector(`[data-for=${kind}]`);
+    if (!d || !file) return;
+    d.classList.add("has");
+    d.querySelector(".name").textContent = `Keeping ${file.split("/").pop()}. Drop a new one to replace it`;
+    if (removable) d.insertAdjacentHTML("afterend", `<label class="muted" style="font-weight:400;margin-top:6px;display:flex;gap:6px;align-items:center"><input type="checkbox" name="remove_${kind}" style="width:auto;margin:0"> remove it</label>`);
+  };
+  keep("audio", inp.audio);
+  keep("logo", inp.logo, true); keep("silhouette", inp.silhouette, true); keep("stem", inp.stem, true);
+  if (o.generate) f.querySelector(".tabs button[data-mode=generate]").click();
+  else if (inp.tab && /\.(txt|tab|md)$/i.test(inp.tab)) {
+    f.querySelector(".tabs button[data-mode=paste]").click();
+    try { f.tabText.value = await fetch(`/files/${j.id}/${inp.tab}?t=${Date.now()}`).then(r => r.ok ? r.text() : ""); } catch {}
+    if (o.tabSource) f.tabSource.value = o.tabSource;
+  } else if (inp.tab) keep("tab", inp.tab);
+  const btn = f.querySelector("button[type=submit]");
+  btn.textContent = "Re-run";
+  btn.nextElementSibling && (btn.nextElementSibling.textContent = "Runs the whole pipeline again with these settings.");
+}
+let rdTimer = null;
+const TUNE_PRESET = { "E A D G B E": "standard", "D A D G B E": "dropd", "Eb Ab Db Gb Bb Eb": "halfdown", "D# G# C# F# A# D#": "halfdown",
+  "C# G# C# F# A# D#": "dropcs", "Db Ab Db Gb Bb Eb": "dropcs", "D G C F A D": "wholedown", "C G C F A D": "dropc",
+  "C# F# B E G# C#": "csstandard", "Db Gb B E Ab Db": "csstandard", "B F# B E G# C#": "dropb", "C F A# D# G C": "cstandard", "C F Bb Eb G C": "cstandard" };
+function setupRead(f) {
+  const btn = $("#readBtn"), st = $("#readStatus"), inp = $("#tabImages");
+  let cur = null;
+  btn.onclick = async () => {
+    if (cur) { await api(`/api/readtab/${cur}`, { method: "DELETE" }).catch(() => {}); return; }
+    if (!inp.files.length) { st.innerHTML = `<span class="err">Add the tab images first.</span>`; return; }
+    const fd = new FormData();
+    [...inp.files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).forEach(x => fd.append("images", x));
+    fd.append("model", $("#readModel").value);
+    clearInterval(rdTimer);
+    try {
+      const r = await api("/api/readtab", { method: "POST", body: fd });
+      cur = r.id; btn.textContent = "Cancel";
+      const tick = async () => {
+        const s = await api(`/api/readtab/${cur}`).catch(e => ({ status: "error", error: e.message }));
+        if (s.status === "running") { st.innerHTML = `Reading ${s.pages} page${s.pages > 1 ? "s" : ""}… ${Math.floor(s.elapsed / 60)}:${String(s.elapsed % 60).padStart(2, "0")}<div class="bar"><i style="width:${Math.min(95, 4 + s.elapsed / 4)}%"></i></div>`; return; }
+        clearInterval(rdTimer); cur = null; btn.textContent = "Read the tab";
+        if (s.status !== "done") { st.innerHTML = `<span class="err">${esc(s.error || "failed")}</span>`; return; }
+        const m = s.meta || {};
+        f.querySelector('.tabs button[data-mode=paste]').click();
+        f.tabText.value = s.text; f.tabSource.value = "images";
+        if (m.title && !f.title.value) f.title.value = m.title;
+        if (m.artist && !f.artist.value) f.artist.value = m.artist;
+        const preset = m.tuning && TUNE_PRESET[String(m.tuning).replace(/\s+/g, " ").trim()];
+        if (preset && f.tuning.value === "auto") f.tuning.value = preset;
+        const tech = Object.entries(s.techniques || {}).map(([k, v]) => `${v} ${k}`).join(", ");
+        $("#readDone")?.remove();
+        $("#tabPasteBox").insertAdjacentHTML("afterbegin", `<div class="hint" id="readDone" style="margin-bottom:8px">📷 Read ${s.notes} notes${tech ? " (" + esc(tech) + ")" : ""} in ${s.elapsed}s. <b>Check it against the pictures</b> and fix anything off, then Cook.${m.notes ? `<br><span class="muted">Agent notes: ${esc(m.notes)}</span>` : ""}</div>`);
+      };
+      rdTimer = setInterval(tick, 2000); tick();
+    } catch (err) { st.innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+  };
+}
+let dlTimer = null;
+function setupFetch(f) {
+  const st = $("#dlStatus"), btn = $("#dlBtn");
+  const audioDrop = f.querySelector('[data-for=audio]');
+  // a dropped file wins over a fetched link
+  f.audio.addEventListener("change", () => { if (f.audio.files[0]) { f.audioFetch.value = ""; st.innerHTML = `<span class="muted">Using the uploaded file instead of the link.</span>`; } });
+  btn.onclick = async () => {
+    clearInterval(dlTimer);
+    btn.disabled = true; f.audioFetch.value = "";
+    st.innerHTML = `Starting yt-dlp…<div class="bar"><i style="width:2%"></i></div>`;
+    try {
+      const d = await api("/api/fetch", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url: $("#dlUrl").value, from: $("#dlFrom").value, to: $("#dlTo").value }) });
+      dlTimer = setInterval(() => poll(d.id), 900);
+    } catch (e) { st.innerHTML = `<div class="err">${esc(e.message)}</div>`; btn.disabled = false; }
+  };
+  async function poll(id) {
+    let d; try { d = await api(`/api/fetch/${id}`); } catch (e) { clearInterval(dlTimer); btn.disabled = false; st.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    if (d.status === "running") {
+      const last = (d.log.trim().split("\n").pop() || "").replace(/\s+/g, " ").slice(0, 120);
+      st.innerHTML = `Downloading… ${Math.round(d.progress)}% <span class="muted">${esc(last)}</span><div class="bar"><i style="width:${Math.max(2, d.progress)}%"></i></div>`;
+      return;
+    }
+    clearInterval(dlTimer); btn.disabled = false;
+    if (d.status === "error") { st.innerHTML = `<div class="err">${esc(d.error || "Download failed")}</div>`; return; }
+    f.audioFetch.value = id;
+    f.audio.value = ""; audioDrop.classList.add("has"); audioDrop.querySelector(".name").textContent = "🔗 " + (d.title || "audio from link");
+    const len = d.duration ? `${Math.floor(d.duration / 60)}:${String(Math.round(d.duration % 60)).padStart(2, "0")}` : "";
+    st.innerHTML = `✓ <b>${esc(d.title || "Audio")}</b> <span class="muted">${len ? "· " + len : ""}${d.uploader ? " · " + esc(d.uploader) : ""}</span>
+      <audio controls src="/api/fetch/${id}/audio"></audio>`;
+    // fill the header from the video title ("Artist - Title (Official Video)") when the fields are empty
+    const clean = (d.title || "").replace(/\s*[\(\[][^\)\]]*(official|video|audio|lyric|lyrics|hd|4k|live)[^\)\]]*[\)\]]/gi, "").replace(/\s*\|.*$/, "").trim();
+    let artist = d.artist || "", title = clean;
+    const m = clean.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+    if (m && !d.artist) { artist = m[1].trim(); title = m[2].trim(); }
+    if (!f.title.value && title) f.title.value = title;
+    if (!f.artist.value && artist) f.artist.value = artist;
+  }
+}
+async function tracks(file) {
+  const box = $("#trackBox"); box.style.display = "none";
+  if (!file || !/\.(gp\d?|gpx|xml|musicxml|mxl|tex)$/i.test(file.name)) return;
+  const fd = new FormData(); fd.append("tab", file);
+  const list = await api("/api/tracks", { method: "POST", body: fd }).catch(() => []);
+  if (list.length > 1) {
+    box.querySelector("select").innerHTML = `<option value="">Auto (lead / solo track)</option>` + list.map(t => `<option value="${t.index}">${t.index + 1}. ${esc(t.name)}${t.strings ? ` (${t.strings} strings)` : ""}</option>`).join("");
+    box.style.display = "";
+  }
+}
+
+async function openJob(id) {
+  current = id; lastVer = -1; clearInterval(timer);
+  await refresh(); loadJobs();
+  timer = setInterval(refresh, 1200);
+}
+async function refresh() {
+  if (!current) return;
+  let j; try { j = await api(`/api/jobs/${current}`); } catch { return; }
+  const key = `${j.status}|${j.ver}|${j.step}|${(j.steps || []).map(s => s.status).join()}|${j.previewUrl}`;
+  if (key !== lastVer) { render(j); lastVer = key; loadJobs(); }
+  else if (j.status === "running") { const l = $("#log"); if (l) { l.textContent = j.log; l.scrollTop = l.scrollHeight; } }
+}
+
+function syncQuality(s) {
+  if (!s || s.pitchMatch == null) return ["", ""];
+  const p = s.pitchMatch;
+  if (p < 0.6) return ["badc", "Suspect: probably misaligned"];
+  if (s.mode === "columns") return ["meh", "Check it by eye"]; // text tabs: about half the notes land within 50 ms
+  return p >= 1 ? ["good", "Looks solid"] : ["meh", "Check it by eye"];
+}
+
+function render(j) {
+  const busy = j.status === "running";
+  const f = n => `/files/${j.id}/${n}?v=${j.ver || 0}`;
+  let [qc, qt] = syncQuality(j.sync);
+  if (j.sync?.mode === "audio") { qc = "good"; qt = "Timed from the audio"; }
+  const modeTxt = { audio: "Note times come straight from the transcription. Shift only if the whole thing feels off", score: "Score file: rhythm is known, so timing is accurate", columns: "Text tab: no rhythm in the file, so expect to nudge", refine: "Refined existing times" }[j.sync?.mode] || "";
+  const checkTxt = j.check ? (j.check.ok ? `<span class="good">Passes</span> <span class="muted">(${j.check.counts.warning || 0} style warnings: expected for this look)</span>` :
+    `<span class="badc">${j.check.errors.length} error(s)</span><pre class="log">${esc(j.check.errors.join("\n"))}</pre>`) : "";
+  main.innerHTML = `
+    <div class="row" style="justify-content:space-between">
+      <div><h2>${esc(j.opts.title)}</h2><div class="muted">${esc([j.opts.artist, j.opts.section].filter(Boolean).join(" · "))} · saved in <code>${esc(j.dir)}</code></div></div>
+      <div class="row" style="gap:10px"><button ${busy ? "disabled title='Stop it first'" : ""} onclick="editJob('${j.id}')">✏️ Edit &amp; re-run</button>
+      <span class="pill ${j.status}">${busy ? "cooking…" : j.status}</span></div>
+    </div>
+    ${j.oldMp4 && !j.mp4 ? `<div class="hint">Settings changed since the last render: the old MP4 (<a href="/files/${j.id}/${encodeURIComponent(j.oldMp4)}" target="_blank">${esc(j.oldMp4)}</a>) is still there until you render again.</div>` : ""}
+    <div class="steps">${(j.steps || []).map(s => `<span class="step ${s.status}">${STEP_NAMES[s.name] || s.name}${s.ms ? ` · ${(s.ms / 1000).toFixed(0)}s` : ""}</span>`).join("")}</div>
+    ${j.error ? `<div class="err">${esc(j.error)}</div>` : ""}
+    ${busy || j.status === "error" ? `<div class="card"><h3>Kitchen log</h3><pre class="log" id="log">${esc(j.log)}</pre>${busy ? `<button onclick="act('stop')">Stop</button>` : ""}</div>` : ""}
+
+    ${j.mp4 ? `<div class="card"><h3>Your video</h3><div class="row" style="align-items:flex-start;gap:24px">
+      <video src="${f(j.mp4)}" controls playsinline></video>
+      <div><p><a href="${f(j.mp4)}" download>Download ${esc(j.mp4)}</a></p><p class="muted">Also saved at<br><code>${esc(j.dir)}/${esc(j.mp4)}</code></p></div></div></div>` : ""}
+
+    ${j.transcribe ? `<div class="card"><h3>Generated tab (draft)</h3>
+      <div class="row" style="gap:28px">
+        <div><div class="stat">${esc(j.transcribe.tuning)}</div><div class="muted">tuning (detected)</div></div>
+        <div><div class="stat">~${Math.round(j.transcribe.tempo)}</div><div class="muted">BPM</div></div>
+        <div><div class="stat">${j.transcribe.notes}</div><div class="muted">notes</div></div>
+        <div>${j.pdf ? `<a href="${f(j.pdf)}" target="_blank">Open tab PDF</a> · ` : ""}<a href="${f("tab.txt")}" download="${esc(j.slug)}-tab.txt">tab.txt</a></div></div>
+      <pre class="log" id="tabtxt" style="max-height:420px;color:#ebdac3;white-space:pre;overflow:auto">loading…</pre>
+      <div class="hint">Automatic transcription: pitches and timing are usually close, but check octaves, string choice and techniques by ear.</div></div>` : ""}
+
+    ${j.parse && !j.transcribe ? `<div class="card"><h3>Tab</h3><div class="row" style="gap:28px">
+      <div><div class="stat">${j.parse.notes}</div><div class="muted">notes</div></div>
+      <div><div class="stat">${j.parse.bars || "–"}</div><div class="muted">bars</div></div>
+      <div class="muted">${Object.entries(j.parse.techniques || {}).map(([k, v]) => `${k} ×${v}`).join(" · ") || "no techniques"}</div></div>
+      ${(j.parse.warnings || []).map(w => `<div class="hint">⚠ ${esc(w)}</div>`).join("")}</div>` : ""}
+
+    ${j.sync ? `<div class="card"><h3>Sync</h3>
+      <div class="row" style="gap:28px">
+        <div><div class="stat ${qc}">${qt}</div><div class="muted">${modeTxt}</div></div>
+        ${j.sync.mode !== "audio" ? `<div><div class="stat">${j.sync.pitchMatch?.toFixed(2) ?? "–"}</div><div class="muted">pitch match (1.0+ is good)</div></div>
+        <div><div class="stat">${j.sync.weak ?? "–"}</div><div class="muted">weak notes</div></div>` : ""}
+        ${j.shiftTotal ? `<div><div class="stat">${j.shiftTotal > 0 ? "+" : ""}${j.shiftTotal}s</div><div class="muted">manual shift</div></div>` : ""}
+      </div>
+      <p class="muted" style="margin:14px 0 8px">Orange boxes are the tab's notes and blue streaks are the guitar in the audio. Good sync means boxes sit on streaks and start at the white lines.</p>
+      <div class="imgbox"><img src="${f("sync.png")}" onclick="zoom(this.src)"></div>
+      <div class="card" style="background:var(--panel2)">
+        <h3>Fix timing</h3>
+        <div class="row"><span class="muted">Whole thing early/late?</span>
+          ${[-0.1, -0.05, -0.02, 0.02, 0.05, 0.1].map(v => `<button ${busy ? "disabled" : ""} onclick="act('shift',{by:${v}})">${v > 0 ? "+" : ""}${v}s</button>`).join("")}
+          <span class="muted">(+ = later)</span></div>
+        <div class="grid3" style="margin-top:14px">
+          <div><label><b>Part starts at</b></label><input type="text" id="rsFrom" value="${j.opts.from ?? ""}" placeholder="m:ss or seconds"></div>
+          <div><label><b>Part ends at</b></label><input type="text" id="rsTo" value="${j.opts.to ?? ""}" placeholder="m:ss or seconds"></div>
+          <div><label><b>Pin notes</b> <span class="muted">note#=seconds</span></label><input type="text" id="rsPins" value="${esc((j.opts.pins || []).join(" "))}" placeholder="0=130.52 40=142.1"></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <input type="checkbox" id="rsQ" ${j.opts.quantize ? "checked" : ""}><label for="rsQ" style="margin:0">snap to beat</label>
+          <button ${busy ? "disabled" : ""} onclick="resync()">Re-sync</button>
+          <span class="hint">Pins fix a note (counted from 0 in playing order) to an exact time you heard, and the rest re-align around it.</span>
+        </div>
+      </div></div>` : ""}
+
+    ${j.snaps?.length ? `<div class="card"><h3>Frames</h3>
+      <div class="frames">${j.snaps.filter(s => s.endsWith(".png")).map(s => `<figure><img src="${f("snaps/" + s)}" onclick="zoom(this.src)"><figcaption>${esc((s.match(/at-([\d.]+)s/) || [])[1] || "")}s</figcaption></figure>`).join("")}</div>
+      <p style="margin-top:12px">Check: ${checkTxt}</p></div>` : ""}
+
+    ${j.build ? `<div class="card"><h3>Finish</h3><div class="row">
+      <button ${busy ? "disabled" : ""} onclick="act('preview')">Open live preview</button>
+      ${j.previewUrl ? `<a href="${esc(j.previewUrl)}" target="_blank">${esc(j.previewUrl)}</a>` : ""}
+      ${j.pdf ? `<a href="${f(j.pdf)}" target="_blank"><button type="button">📄 Tab PDF</button></a>` : `<button ${busy ? "disabled" : ""} onclick="act('pdf')">📄 Make tab PDF</button>`}
+      <button class="primary" ${busy ? "disabled" : ""} onclick="act('render')">${j.mp4 ? "Re-render MP4" : "Render MP4"}</button>
+      <span class="muted">${(j.build.duration || 0).toFixed(1)}s video · ${j.build.notes} notes. Rendering takes a few minutes.</span></div></div>` : ""}
+  `;
+  const l = $("#log"); if (l) l.scrollTop = l.scrollHeight;
+  const tt = $("#tabtxt"); if (tt) fetch(f("tab.txt")).then(r => r.text()).then(t => tt.textContent = t).catch(() => tt.textContent = "");
+}
+async function act(a, body = {}) {
+  try { await api(`/api/jobs/${current}/${a}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); lastVer = -1; refresh(); }
+  catch (e) { alertBox(e.message); }
+}
+function resync() { act("resync", { from: $("#rsFrom").value, to: $("#rsTo").value, pins: $("#rsPins").value, quantize: $("#rsQ").checked }); }
+function alertBox(m) { const d = document.createElement("div"); d.className = "err"; d.textContent = m; main.prepend(d); setTimeout(() => d.remove(), 5000); }
+function zoom(src) { const z = $("#zoom"); z.querySelector("img").src = src; z.style.display = "flex"; }
+
+loadJobs().then(async () => { const list = await api("/api/jobs"); list.length ? openJob(list[0].id) : showForm(); });
+</script>
+</body>
+</html>
