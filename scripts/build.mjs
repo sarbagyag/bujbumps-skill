@@ -48,8 +48,12 @@ try {
   const out = execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path.resolve(songDir, song.audio)]).toString().trim();
   if (Number.isFinite(parseFloat(out))) audioDur = parseFloat(out);
 } catch {}
-const clipEnd = r3(Math.min(song.clip?.end ?? lastT + lastHold + 1.5, audioDur - 0.02));
+// the video runs on `tail` s after the last note so the music can fade out under the ring-out
+const clipEnd = r3(Math.min(song.clip?.end ?? lastT + lastHold + Math.max(1.5, S.tail ?? 2.5), audioDur - 0.02));
 const D = r3(clipEnd - clipStart);
+// the music always fades out at the end (and fades in very briefly, since the clip usually starts mid-song)
+const fadeOut = r3(Math.min(Math.max(0.5, S.audioFadeOut ?? 2), D * 0.4));
+const fadeIn = r3(Math.min(Math.max(0, S.audioFadeIn ?? 0.08), D * 0.1));
 
 const notes = raw
   .map((n) => ({ ...n, vt: r3(n.t - clipStart) }))
@@ -401,9 +405,10 @@ const markers = notes.map((n) => {
   if (n.bend) {
     const low = S.bendToward !== "high";
     const dir = (n.s <= 4 ? 1 : -1) * (low ? 1 : -1);
-    const px = r1(dir * (34 + G.stringGapAt(x) * 0.6 * Math.min(n.bend, 1.5)));
+    // how far the string is pushed (neck px): a full bend ≈ 0.9 of a string gap, a half bend ≈ 0.55
+    const px = r1(dir * Math.max(18, G.stringGapAt(x) * 0.9 * Math.pow(Math.min(n.bend, 1.5), 0.7)));
     const relAt = n.release ? (n.tie ? n.vt + Math.min(0.12, gap * 0.3) : n.vt + (n.hold ?? Math.min(0.3, gap * 0.5))) : null;
-    m.bend = { px, pre: n.pre || n.tie ? 1 : 0, rel: relAt != null ? r3(Math.min(relAt, n.te - 0.08)) : null };
+    m.bend = { px, pre: n.pre || n.tie ? 1 : 0, rel: relAt != null ? r3(Math.min(relAt, n.te - 0.08)) : null, s: n.s, x: r1(x), y: r1(y) };
   }
   if (n.vib && !n.bend) {
     const dur = n.vib === true || n.vib === 1 ? gap : Math.min(n.vib, gap);
@@ -415,7 +420,8 @@ const markers = notes.map((n) => {
   const text = n.label === "" ? null : lab || pmLab;
   if (text) {
     m.lab = 1;
-    labels.push({ id: n.id, t0: vs, t1: Math.max(n.te, vs + 0.55) });
+    // shown while the note sounds, but at most ~1.6 s (a long last note would otherwise keep its pill to the end)
+    labels.push({ id: n.id, t0: vs, t1: Math.min(Math.max(n.te, vs + 0.55), vs + Math.max(0.55, S.labelMax ?? 1.6)) });
   }
   return { n, x, y, text, m };
 });
@@ -497,6 +503,24 @@ const markersHtml = markers
   )
   .join("\n          ");
 
+// Bent strings: for every bend, a copy of that string from the nut end to the bridge end through the
+// fretted point. The timeline pushes the fretted point sideways (the bend) and back (the release).
+const STRING_GAUGE = [2.2, 2.8, 3.6, 4.4, 5.2, 6.0];
+const SX0 = -420;
+const SX1 = 3400;
+const bentStringsHtml = markers
+  .filter((k) => k.m.bend)
+  .map((k) => {
+    const b = k.m.bend;
+    const w = STRING_GAUGE[b.s - 1] || 3;
+    const ya = r1(G.stringY(b.s, SX0));
+    const yb = r1(G.stringY(b.s, SX1));
+    const seg = (cls, sw, extra = "") =>
+      `<line class="${cls}" x1="${SX0}" y1="${ya}" x2="${b.x}" y2="${b.y}" stroke-width="${sw}"${extra}/><line class="${cls}" x1="${b.x}" y1="${b.y}" x2="${SX1}" y2="${yb}" stroke-width="${sw}"${extra}/>`;
+    return `<g id="bs${k.m.id}" class="bs" opacity="0">${seg("bsc", w + 14)}${seg("bsg", w + 7)}${seg("bss", w)}${seg("bsh", Math.max(0.9, w * 0.32))}</g>`;
+  })
+  .join("");
+
 const neckData = { D, cam0: camStart, cam, frets: fretData, m: markers.map((k) => k.m), fl: flights, hop: [hopX, hopY] };
 const B = NECK_SVG_BOX;
 const neckHtml = `<template>
@@ -521,6 +545,11 @@ const neckHtml = `<template>
     .rg { left: -30px; top: -30px; width: 60px; height: 60px; border: 3px solid ${S.goldHot}; box-sizing: border-box; box-shadow: 0 0 12px rgba(255,190,80,0.5); }
     .bt { position: absolute; left: -24px; top: -24px; width: 48px; height: 48px; border-radius: 50%; border: 3px solid ${S.goldHot}; box-sizing: border-box;
       opacity: 0; box-shadow: 0 0 10px rgba(255,190,80,0.45); }
+    #nk-bends { position: absolute; left: ${B.x}px; top: ${B.y}px; width: ${B.w}px; height: ${B.h}px; overflow: visible; }
+    .bsc { stroke: #2a1a10; stroke-opacity: 0.55; stroke-linecap: round; }
+    .bsg { stroke: ${S.goldHot}; stroke-opacity: 0.45; stroke-linecap: round; }
+    .bss { stroke: #e9e4d6; stroke-linecap: round; }
+    .bsh { stroke: #ffffff; stroke-linecap: round; }
     .ba { position: absolute; left: -9px; width: 0; height: 0; border-left: 9px solid transparent; border-right: 9px solid transparent; opacity: 0; }
     .ba.dn { border-top: 13px solid ${S.goldHot}; }
     .ba.up { border-bottom: 13px solid ${S.goldHot}; }
@@ -545,6 +574,7 @@ const neckHtml = `<template>
         <div id="nk-local">
           <img id="nk-art" src="assets/neck.svg" alt="" />
           ${fretLabelsHtml}
+          ${bentStringsHtml ? `<svg id="nk-bends" viewBox="${B.x} ${B.y} ${B.w} ${B.h}" xmlns="http://www.w3.org/2000/svg">${bentStringsHtml}</svg>` : ""}
           ${markersHtml}
           ${cometHtml}
         </div>
@@ -599,24 +629,29 @@ const neckHtml = `<template>
           tl.fromTo(mv, { x: m.sdx }, { x: 0, duration: Math.max(0.05, m.vt - m.vs), ease: "power1.inOut", ...IR }, m.vs);
         }
         if (m.bend) {
-          // the disc leans a little, a hollow ring + arrow mark where the string is pushed to
-          const b = m.bend, bt = "#bt" + m.id, ba = "#ba" + m.id;
-          const lean = b.px * 0.06;
-          const rise = Math.min(0.18, life * 0.5);
-          if (b.pre) {
-            tl.fromTo(mv, { y: lean }, { y: lean, duration: 0.01, ...IR }, m.vs);
-            tl.fromTo(bt, { y: b.px, opacity: 0 }, { y: b.px, opacity: 0.95, duration: 0.1, ...IR }, m.vs);
-            tl.fromTo(ba, { opacity: 0 }, { opacity: 1, duration: 0.1, ...IR }, m.vs);
-          } else {
-            tl.fromTo(mv, { y: 0 }, { y: lean, duration: rise, ease: "power2.out", ...IR }, m.vt);
-            tl.fromTo(bt, { y: 0, opacity: 0 }, { y: b.px, opacity: 0.95, duration: rise, ease: "power2.out", ...IR }, m.vt);
-            tl.fromTo(ba, { opacity: 0 }, { opacity: 1, duration: rise, ...IR }, m.vt);
-          }
+          // the string is pushed sideways at the fret and the note rides with it; a faint ring stays on the fret
+          const b = m.bend, bt = "#bt" + m.id, ba = "#ba" + m.id, bs = "#bs" + m.id;
+          const lines = document.querySelectorAll(bs + " line");
+          const ends = [], starts = [];
+          lines.forEach((ln, i) => (i % 2 === 0 ? ends : starts).push(ln));
+          const pushTo = (t, from, to, dur, ease) => {
+            tl.fromTo(mv, { y: from }, { y: to, duration: dur, ease, ...IR }, t);
+            tl.fromTo(ends, { attr: { y2: b.y + from } }, { attr: { y2: b.y + to }, duration: dur, ease, ...IR }, t);
+            tl.fromTo(starts, { attr: { y1: b.y + from } }, { attr: { y1: b.y + to }, duration: dur, ease, ...IR }, t);
+          };
+          const rise = Math.min(0.2, Math.max(0.08, life * 0.45));
+          const t0 = b.pre ? m.vs : m.vt;
+          tl.fromTo(bs, { opacity: 0 }, { opacity: 1, duration: 0.06, ...IR }, t0);
+          tl.fromTo(bt, { opacity: 0 }, { opacity: 0.45, duration: 0.1, ...IR }, t0);
+          tl.fromTo(ba, { opacity: 0 }, { opacity: 1, duration: 0.1, ...IR }, t0);
+          if (b.pre) pushTo(m.vs, b.px, b.px, 0.01, "none");
+          else pushTo(m.vt, 0, b.px, rise, "power2.out");
           const endAt = b.rel != null ? b.rel : m.ve;
-          const back = Math.min(0.2, Math.max(0.05, m.ve - endAt));
+          const back = Math.min(0.22, Math.max(0.06, m.ve - endAt));
           if (endAt < data.D - 0.02) {
-            if (b.rel != null) tl.fromTo(mv, { y: lean }, { y: 0, duration: back, ease: "power2.inOut", ...IR }, endAt);
-            tl.fromTo(bt, { y: b.px, opacity: 0.95 }, { y: b.rel != null ? 0 : b.px, opacity: 0, duration: back, ease: "power2.inOut", ...IR }, endAt);
+            pushTo(endAt, b.px, 0, back, "power2.inOut");
+            tl.fromTo(bs, { opacity: 1 }, { opacity: 0, duration: 0.08, ...IR }, endAt + back);
+            tl.fromTo(bt, { opacity: 0.45 }, { opacity: 0, duration: Math.min(0.12, back), ...IR }, endAt);
             tl.fromTo(ba, { opacity: 1 }, { opacity: 0, duration: Math.min(0.1, back), ...IR }, endAt);
           }
         }
@@ -782,7 +817,7 @@ const indexHtml = `<!doctype html>
       ${host("neck", 1)}
       ${host("tab", 2)}
       ${host("header", 3)}
-      <audio id="song" class="clip" src="assets/song${audioExt}" data-start="0" data-duration="${D}" data-media-start="${clipStart}" data-track-index="4" data-volume="1"></audio>
+      <audio id="song" class="clip" src="assets/song${audioExt}" data-start="0" data-duration="${D}" data-media-start="${clipStart}" data-track-index="4" data-volume="1" data-fade-in="${fadeIn}" data-fade-out="${fadeOut}"></audio>
     </div>
     <script>
       const tl = gsap.timeline({ paused: true });

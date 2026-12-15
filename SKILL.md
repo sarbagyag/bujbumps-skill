@@ -142,6 +142,8 @@ node $SK/build.mjs song.json --out <proj>
 
 The video also gets:
 - the **comet**, a glowing ball with a short trail that hops from each note to the next one on the neck and lands as the note lights (repeated notes get an in-place hop; it fades out over rests);
+- **animated bends**: on every note marked as a bend (`b` in ASCII, a bend in Guitar Pro), that string visibly bends on the neck and the note disc rides with it, then eases back on a release. A bend that isn't marked in the tab doesn't animate, so when a tab is read from images or generated, check that its bends are written (`9b11`, `9b11r9`, `(11)r9`). If the person hears a bend the tab is missing, add it to the tab and rebuild;
+- an **audio fade-out**, always. The music fades out over the last `audioFadeOut` seconds (default 2), and the video runs `tail` seconds (default 2.5) past the last note so the fade sits under the ring-out. There is also a tiny 0.08 s fade-in, because clips usually start mid-song. Technique pills stay up at most `labelMax` (1.6) s;
 - the **guitar text** (`style.guitarText`; the person's default comes from config.json), printed in gold on the body horn and the headstock. Use `""` for none.
 
 To turn the comet off, use `"style": {"comet": false}`.

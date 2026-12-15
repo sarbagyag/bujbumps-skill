@@ -49,10 +49,11 @@ The reference is a 1080×1920, 30 fps, 44.5 s solo tutorial. Every number below 
   - A technique pill appears beside it: "full bend", "bend & release", "release", "hammer-on", "pull-off", "slide", "vibrato", "palm mute" (first note of a run), "harmonic", "dead note". Pills never overlap; each ends when the next begins.
 - **Next notes**: the next 3 onsets show as ghost outline rings up to 1.6 s ahead.
 - **Slides**: the disc glides from the previous fret.
-- **Bends**:
-  - A hollow target ring appears one string-gap toward the low strings, with an arrow.
-  - The disc leans slightly.
-  - On release the ring and arrow fade back.
+- **Bends** (animated on the neck, not only labelled):
+  - The string itself bends. A bright copy of that string runs from the nut end to the bridge end through the fretted point, and that point is pushed sideways: about 0.9 of a string gap for a full bend, 0.55 for a half bend, toward the low strings on strings 1–4.
+  - The disc rides the full distance with the string (0.08–0.2 s `power2.out`). A faint ring stays on the fret, and an arrow shows the push direction.
+  - On a release, string and disc ease back (`power2.inOut`) at the release point. A held bend without a release comes back when the note ends.
+  - Pre-bends start already pushed.
 - **Vibrato**: the disc wobbles ±4.5px.
 - **Camera**:
   - Pans along the neck to keep the coming notes in frame: aim at the mean fret of the next 6 onsets, move only when it leaves a 90px dead zone, clamp to frets 5–17, 0.75 s `sine.inOut`.

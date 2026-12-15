@@ -53,6 +53,10 @@ export const DEFAULT_STYLE = {
   cameraDeadzone: 90, // px along the neck before the camera follows
   // brand text printed on the guitar (body horn + headstock); "" for none
   guitarText: "", // set yours once in config.json: {"style": {"guitarText": "@you"}}
+  // the music fades out over the last audioFadeOut s (always; minimum 0.5 s); the video keeps `tail` s after the last note
+  audioFadeOut: 2,
+  audioFadeIn: 0.08,
+  tail: 2.5,
   // the comet: a glowing ball that hops from note to note on the neck
   comet: true,
   cometMaxFlight: 0.24, // longest flight (s); shorter when notes are fast
