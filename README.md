@@ -4,9 +4,9 @@ A Claude Code skill that turns a song and its guitar tab into a vertical (1080×
 - a scrolling tab strip with a gold playhead;
 - a diagonal fretboard where each note lights up as it's played, with labels for bends, hammer-ons, pull-offs, slides, vibrato and palm mutes;
 - a glowing ball that hops from note to note;
-- your logo, an optional faded artist photo, and your handle printed on the guitar.
+- your logo (top left; a dark logo is tinted gold so it shows), an optional faded artist photo, and your handle printed on the guitar.
 
-Everything is timed to the actual recording and rendered with HyperFrames.
+Everything is timed to the actual recording and rendered with HyperFrames. The video starts right at the first note; a "Solo starts in 3-2-1" count-in is optional.
 
 You can use it two ways:
 - **Chat:** ask Claude Code "make a guitar tab video for this song" and attach the audio and tab.
@@ -20,7 +20,7 @@ You can use it two ways:
 | A Guitar Pro (`.gp`, `.gp5`, `.gpx`) or MusicXML file | Best accuracy: rhythm comes from the file |
 | A text tab (`e|--5h7--|` …) | Parses it and works out the timing from the audio |
 | Pictures of a tab (screenshots, scans, phone photos) | A Claude agent reads them into a text tab for you to check |
-| No tab at all | **Generate from audio**: Demucs isolates the guitar, Basic Pitch transcribes it, and you get a draft tab |
+| No tab at all | **Generate from audio**: Demucs (or BS-RoFormer) isolates the guitar, Basic Pitch transcribes it, and you get a draft tab. Pick **Solo / lead** to keep only the lead line, or **Riff / whole part** for chords and rhythm |
 
 Every video also gets a printable **tab PDF**.
 
@@ -41,7 +41,7 @@ You need macOS or Linux with:
 
 2. **Clone this repo into your Claude skills folder:**
    ```sh
-   git clone <this-repo-url> ~/.claude/skills/guitar-tab-video
+   git clone git@github.com:sarbagyag/bujbumps-skill.git ~/.claude/skills/guitar-tab-video
    ```
 
 3. **Run setup:**
@@ -52,7 +52,7 @@ You need macOS or Linux with:
 
    Options:
    - `--handle @yourname`: the text printed on the guitar. Leave it out for none.
-   - `--transcribe`: also install **Generate from audio** (Demucs + Basic Pitch). That is about 1 GB, plus model weights on first use, and needs Python 3.10/3.11 or [uv](https://docs.astral.sh/uv/).
+   - `--transcribe`: also install **Generate from audio** (Demucs + Basic Pitch, plus `audio-separator` for the optional BS-RoFormer separator). That is about 1 GB. Model weights download on first use, about 670 MB more if you pick BS-RoFormer. It needs Python 3.10/3.11 or [uv](https://docs.astral.sh/uv/).
    - `--cache /path/on/a/big/disk`: where venvs, model weights and stems go. The default is `~/.cache/guitar-tab-video`.
 
    You can run it again any time; it keeps your settings.
@@ -76,6 +76,8 @@ Videos are saved under `./tab-videos/` in the folder you start it from, or under
 4. Check the sync picture and frames, and nudge the timing if needed.
 5. Press **Render MP4**.
 
+Changed your mind? Open any video and press **✏️ Edit & re-run**. You get the same form, already filled in. Change the text, settings or tab, or swap or remove files; anything you don't replace is kept. It cooks again in the same folder; render the MP4 again afterwards.
+
 **In Claude Code:** just ask, e.g. *"make a tab video of this solo, audio is solo.mp3, tab is solo.gp5, logo.png is the band logo"*. The skill's `SKILL.md` tells Claude how to run everything.
 
 ## Your settings (`config.json`)
@@ -93,7 +95,9 @@ Videos are saved under `./tab-videos/` in the folder you start it from, or under
 `style` holds your default look. Any key from `scripts/lib/geometry.mjs` works, for example:
 - `"comet": false`;
 - `"silhouetteOpacity": 0.5`;
-- `"logoSize": 190`.
+- `"logoSize": 190`;
+- `"logoTint": "none"` (keep a dark logo's own colours);
+- `"countIn": {"text": "Solo starts in"}` is set per song in `song.json`, not here.
 
 A song's own `"style"` in its `song.json` overrides this.
 
@@ -101,7 +105,7 @@ A song's own `"style"` in its `song.json` overrides this.
 
 ```
 tab ──tab2json──▶ song.json ──sync.py (librosa)──▶ timed song.json ──build.mjs──▶ HyperFrames project ──render──▶ mp4
-audio ──audio2tab.py (Demucs + Basic Pitch)──────▶ timed song.json ┘                                   └──tabpdf──▶ pdf
+audio ──audio2tab.py (Demucs/RoFormer + Basic Pitch + lead filter)──▶ timed song.json ┘                                   └──tabpdf──▶ pdf
 images ──image2tab.mjs (claude -p)──▶ text tab ┘
 ```
 
@@ -116,4 +120,10 @@ images ──image2tab.mjs (claude -p)──▶ text tab ┘
 
 - Timing accuracy is best with Guitar Pro/MusicXML or an isolated guitar stem. With a plain text tab, check the sync picture.
 - Generated and image-read tabs are **drafts**. Check octaves, fingering and techniques by ear before publishing.
+- **Generate from audio and lead vs. rhythm.** Every separator gives one guitar stem with the lead and rhythm guitars together. **Solo / lead** mode keeps the top single-note line. On a test solo over rhythm guitar (151 notes) it:
+  - cut the notes written from 556 to 161;
+  - raised the share that were right from 15% to 38% (F1 0.24 → 0.40).
+
+  BS-RoFormer didn't beat Demucs on that song, but try it on yours. Research systems reach about 50–55% on full mixes. When a real tab exists, use it: that path is far more accurate.
+- Reading tabs from images scored 147 of 151 notes right on a clean tab sheet. It is slower (minutes per page) and uses your Claude plan.
 - Only use audio, photos and logos you have the rights to.
