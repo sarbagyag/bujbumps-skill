@@ -502,8 +502,8 @@ function render(j) {
 // ---- ask for changes after it cooked: a chat with Claude about this video (and, if asked, the skill)
 function chatCard(j, busy) {
   const msgs = (j.chat || []).map((m, i) => m.role === "you"
-    ? `<div class="msg you"><div>${esc(m.text)}</div>${m.skill ? `<div class="tag">also change the skill</div>` : ""}</div>`
-    : `<div class="msg claude"><div>${md(m.text)}</div>${m.skillChanged?.length ? `<div class="skillchg"><b>Skill ${m.undone ? "change undone" : "changed"}</b> (every future video): ${m.skillChanged.map(c => `<code>${esc(c.file)}</code> <span class="muted">${c.kind}</span>`).join(", ")}
+    ? `<div class="msg you"><div>${esc(m.text)}</div>${m.skill ? `<div class="tag">also change the skill</div>` : ""}${m.failed ? `<div class="tag" style="color:#ff8f8f">not done (the run failed). Send it again</div>` : ""}</div>`
+    : `<div class="msg claude"${m.error ? ` style="border-color:rgba(255,120,120,.5)"` : ""}><div>${md(m.text)}</div>${m.skillChanged?.length ? `<div class="skillchg"><b>Skill ${m.undone ? "change undone" : "changed"}</b> (every future video): ${m.skillChanged.map(c => `<code>${esc(c.file)}</code> <span class="muted">${c.kind}</span>`).join(", ")}
           ${m.undone ? "" : `<button class="small" ${busy ? "disabled" : ""} onclick="if(confirm('Undo this change to the skill? This video is rebuilt without it.'))act('undoskill',{index:${i}})">Undo skill change</button>`}</div>` : ""}${m.denied?.length ? `<div class="hint">Blocked by its limits: ${esc(m.denied.join(", "))}</div>` : ""}</div>`).join("");
   const waiting = busy && j.step === "revise";
   return `<div class="card"><h3>Ask for changes</h3>

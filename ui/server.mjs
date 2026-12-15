@@ -133,6 +133,9 @@ function loadJobs() {
     try {
       const j = JSON.parse(fs.readFileSync(f, "utf8"));
       if (j.status === "running") j.status = "stopped";
+      // the folder is wherever it is now (videos can be moved or copied), not where job.json says it was made
+      j.id = id;
+      j.dir = path.join(OUT, id);
       jobs.set(id, j);
     } catch {}
   }
@@ -177,7 +180,7 @@ function firstJson(out) {
 function run(job, label, cmd, args, { cwd = job.dir, json = false, env = {} } = {}) {
   return new Promise((resolve, reject) => {
     logTo(job, `\n$ ${label}\n`);
-    const p = spawn(cmd, args, { cwd, env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1", ...env } });
+    const p = spawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1", ...env } });
     job.proc = p;
     let out = "";
     p.stdout.on("data", (d) => {
@@ -319,14 +322,26 @@ const STEPS = {
   // One turn of the video's chat: a change asked for after it cooked. With `skill`, the agent may also
   // edit the skill itself (a backup is kept for Undo).
   async revise(job) {
-    const turn = job.chat?.[job.chat.length - 1];
+    const chat = job.chat || [];
+    const turn = chat[chat.length - 1];
     if (!turn || turn.role !== "you" || turn.done) return;
+    // earlier messages that never got an answer (a failed run) are marked, not re-sent
+    for (const m of chat) if (m.role === "you" && !m.done && m !== turn) Object.assign(m, { done: true, failed: true });
     let backup = null;
     if (turn.skill) backup = backupSkill(job);
-    const r = await runAgent(job, turn.skill ? "change (video + skill)" : "change (this video)", agentPrompt(job, turn.text, { mode: "revise", skill: turn.skill }), {
-      skill: turn.skill,
-      resume: job.claudeSession,
-    });
+    let r;
+    try {
+      r = await runAgent(job, turn.skill ? "change (video + skill)" : "change (this video)", agentPrompt(job, turn.text, { mode: "revise", skill: turn.skill }), {
+        skill: turn.skill,
+        resume: job.claudeSession,
+        history: chatHistory(chat.slice(0, -1)),
+      });
+    } catch (e) {
+      Object.assign(turn, { done: true, failed: true });
+      chat.push({ role: "claude", text: `That didn't go through: ${e.message}`, error: true, at: Date.now() });
+      if (backup) fs.rmSync(backup.dir, { recursive: true, force: true });
+      throw e;
+    }
     if (r.session) job.claudeSession = r.session;
     turn.done = true;
     const reply = { role: "claude", text: r.summary, at: Date.now(), secs: r.secs, denied: r.denied };
@@ -529,6 +544,14 @@ function customText(job) {
   return parts.join("\n\n");
 }
 
+// the chat so far as text, for a fresh Claude session that can't resume the earlier one
+function chatHistory(msgs) {
+  const done = msgs.filter((m) => !m.failed && !m.error).slice(-10);
+  if (!done.length) return "";
+  return "Earlier in this conversation about this video (for context; those changes are already applied):\n" +
+    done.map((m) => `${m.role === "you" ? "Person" : "You (Claude)"}: ${String(m.text).slice(0, 700)}`).join("\n") + "\n\n---\n\n";
+}
+
 function agentPrompt(job, ask, { mode, skill = false }) {
   return `You are changing ONE guitar tab video${skill ? " AND the guitar-tab-video skill itself" : ", on top of the guitar-tab-video skill"}.
 
@@ -562,21 +585,32 @@ ${ask}
 End with 2-5 short lines on exactly what you changed${skill ? " (say which skill files)" : ""}, or what you couldn't do and why.`;
 }
 
-async function runAgent(job, label, prompt, { skill = false, resume = null } = {}) {
+async function runAgent(job, label, prompt, { skill = false, resume = null, history = "" } = {}) {
   const deny = (dir) => [`Edit(/${dir}/**)`, `Write(/${dir}/**)`];
   const args = ["-p", prompt, "--output-format", "json",
     "--allowedTools", "Read", "Glob", "Grep", "Edit", "Write", `Bash(${REBUILD})`,
     "--add-dir", SKILL_ROOT, "--add-dir", HF_DIR,
     "--disallowedTools", ...deny(HF_DIR), ...deny(path.join(job.dir, "input")),
     ...(skill ? [`Edit(/${SKILL_ROOT}/config.json)`, `Write(/${SKILL_ROOT}/config.json)`, ...deny(path.join(SKILL_ROOT, ".git")), ...deny(path.join(SKILL_ROOT, "scripts/node_modules"))] : deny(SKILL_ROOT))];
-  if (resume) args.push("--resume", resume);
   if (CONFIG.customModel) args.push("--model", CONFIG.customModel);
   const songBefore = fs.statSync(songPath(job)).mtimeMs;
-  const r = await run(job, label, CLAUDE || "claude", args, {
-    json: true,
-    env: { PATH: `${path.dirname(process.execPath)}:${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` },
-  });
-  if (r.is_error || r.result == null) throw new Error(`the Claude agent failed: ${String(r.result || r.subtype || "no answer").slice(0, 300)}`);
+  const call = (extra, p) => {
+    const a = [...args, ...extra];
+    a[1] = p;
+    return run(job, label, CLAUDE || "claude", a, { json: true, env: { PATH: `${path.dirname(process.execPath)}:${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` } });
+  };
+  let r = await call(resume ? ["--resume", resume] : [], resume ? prompt : history + prompt);
+  // The earlier conversation can't be continued (e.g. Claude Code is now signed in with a different
+  // account, or the session was deleted): start a fresh one that carries the chat so far as text.
+  if (resume && r.is_error && (!r.num_turns || /resume|no conversation found/i.test(JSON.stringify([r.errors, r.result, r.subtype])))) {
+    logTo(job, "\n(couldn't continue the earlier Claude conversation, probably because a different Claude account is signed in now; starting a fresh one with the chat so far)\n");
+    r = await call([], history + prompt);
+    r.fresh = true;
+  }
+  if (r.is_error || r.result == null) {
+    const why = [r.result, ...(r.errors || []), r.subtype].filter(Boolean).join(" · ");
+    throw new Error(`the Claude agent failed: ${String(why || "no answer").slice(0, 400)}`);
+  }
   // edited song.json (or the skill) but didn't rebuild: rebuild so the video matches
   const neck = path.join(job.dir, "project/compositions/neck.html");
   const songNow = fs.statSync(songPath(job)).mtimeMs;
