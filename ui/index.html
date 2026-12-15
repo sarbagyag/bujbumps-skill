@@ -192,6 +192,12 @@
         </div>
       </details>
     </div>
+    <div class="card">
+      <h3>Custom instructions <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400">(optional)</span></h3>
+      <textarea name="customPrompt" style="min-height:90px;font-family:inherit" placeholder="Anything extra for this video, applied on top of the skill. For example:&#10;make the bends slower and bigger · label the first note &quot;Intro&quot; · use a red theme instead of gold · no bouncing ball during the first bar"></textarea>
+      <div class="row" style="margin-top:8px"><input type="checkbox" name="customDefault" id="cdef" style="width:auto"><label for="cdef" style="margin:0;font-weight:400">Use these instructions for every new video</label></div>
+      <div class="hint">A Claude agent applies them after the video is built, every time it is cooked or re-run. It reads the skill and edits only this video's files, never the skill or your uploads. It adds a minute or two and uses your Claude Code plan.</div>
+    </div>
     <div id="formErr"></div>
     <div class="row" style="margin-top:20px"><button class="primary" type="submit">Cook it</button><span class="muted">It takes about a minute: parse → sync → build → check → frames.</span></div>
   </form>
@@ -201,7 +207,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const main = $("#main");
 let current = null, timer = null, lastVer = -1;
-const STEP_NAMES = { pdf: "Tab PDF", transcribe: "Write tab from audio", report: "Check picture", parse: "Read tab", sync: "Sync to audio", shift: "Shift timing", build: "Build video", check: "Check", snapshot: "Frames", render: "Render MP4", preview: "Preview" };
+const STEP_NAMES = { custom: "Custom (Claude)", pdf: "Tab PDF", transcribe: "Write tab from audio", report: "Check picture", parse: "Read tab", sync: "Sync to audio", shift: "Shift timing", build: "Build video", check: "Check", snapshot: "Frames", render: "Render MP4", preview: "Preview" };
 
 async function api(url, opts = {}) {
   const r = await fetch(url, opts);
@@ -230,7 +236,10 @@ function showForm(job) {
   });
   setupFetch(f);
   setupRead(f);
-  if (!job) api("/api/defaults").then(d => { if (!f.guitarText.value) f.guitarText.value = d.guitarText || ""; }).catch(() => {});
+  if (!job) api("/api/defaults").then(d => {
+    if (!f.guitarText.value) f.guitarText.value = d.guitarText || "";
+    if (!f.customPrompt.value && d.customPrompt) { f.customPrompt.value = d.customPrompt; f.customDefault.checked = true; }
+  }).catch(() => {});
   f.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
     f.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
     $("#tabFileBox").style.display = b.dataset.mode === "file" ? "" : "none";
@@ -274,6 +283,7 @@ async function prefill(f, j) {
   set("guitarText", o.guitarText ?? "");
   set("comet", o.comet === false ? "off" : "on");
   set("part", o.part || "lead"); set("separator", o.separator || "demucs");
+  set("customPrompt", o.customPrompt || "");
   const keep = (kind, file, removable) => {
     const d = f.querySelector(`[data-for=${kind}]`);
     if (!d || !file) return;
@@ -418,6 +428,8 @@ function render(j) {
     ${j.oldMp4 && !j.mp4 ? `<div class="hint">Settings changed since the last render: the old MP4 (<a href="/files/${j.id}/${encodeURIComponent(j.oldMp4)}" target="_blank">${esc(j.oldMp4)}</a>) is still there until you render again.</div>` : ""}
     <div class="steps">${(j.steps || []).map(s => `<span class="step ${s.status}">${STEP_NAMES[s.name] || s.name}${s.ms ? ` · ${(s.ms / 1000).toFixed(0)}s` : ""}</span>`).join("")}</div>
     ${j.error ? `<div class="err">${esc(j.error)}</div>` : ""}
+    ${j.opts.customPrompt ? `<div class="card"><h3>Custom instructions</h3><div class="muted" style="white-space:pre-wrap">${esc(j.opts.customPrompt)}</div>
+      ${j.custom ? `<div style="margin-top:10px;white-space:pre-wrap"><b>Claude:</b> ${esc(j.custom.summary)}</div>${j.custom.denied?.length ? `<div class="hint">Blocked by its limits: ${esc(j.custom.denied.join(", "))}</div>` : ""}` : `<div class="hint">Applied after the build step.</div>`}</div>` : ""}
     ${busy || j.status === "error" ? `<div class="card"><h3>Kitchen log</h3><pre class="log" id="log">${esc(j.log)}</pre>${busy ? `<button onclick="act('stop')">Stop</button>` : ""}</div>` : ""}
 
     ${j.mp4 ? `<div class="card"><h3>Your video</h3><div class="row" style="align-items:flex-start;gap:24px">

@@ -198,6 +198,11 @@ Follow the hyperframes work loop: run `hf preview --background` and give the per
 - press **Cook**, which runs the same pipeline (parse → sync → build → check → frames);
 - review the sync picture and the frames;
 - fix timing with shift buttons, part start/end, pins or snap-to-beat;
+- write **Custom instructions**: free text applied on top of this skill, such as "red theme", "label the first note Intro" or "bigger bends". They can be for one video, or saved as the default for every new video (config.json `customPrompt`).
+  - After each build (cook, re-run, timing shift), a headless Claude agent reads this SKILL.md and the references, then edits only that video's `song.json` (style keys, per-note labels) and `project/` files.
+  - It can run exactly one command, the rebuild. It cannot edit the skill or the uploads.
+  - Its summary shows on the video's page. config.json `customModel` picks its model.
+  - In chat, treat custom instructions the same way: per-video changes go in `song.json` "style" and note fields first, and project edits come after the last rebuild;
 - press **✏️ Edit & re-run** on any finished, failed or stopped video. It opens the same form already filled in. Change any setting or text, replace or remove files (files you don't replace are kept), then press Re-run to cook again in the same folder. The old MP4 stays until you render again;
 - open the tab PDF (made on every Cook), open the live preview, and render the MP4.
 

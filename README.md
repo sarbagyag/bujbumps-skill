@@ -76,6 +76,8 @@ Videos are saved under `./tab-videos/` in the folder you start it from, or under
 4. Check the sync picture and frames, and nudge the timing if needed.
 5. Press **Render MP4**.
 
+**Custom instructions:** an optional box for anything extra, applied on top of the skill, for example *"red theme instead of gold, label the first note Intro"*. A Claude agent applies them after each build. It edits only that video's files and never the skill. It adds a minute or two and uses your Claude Code plan. Tick **Use these instructions for every new video** to keep them as your default.
+
 Changed your mind? Open any video and press **✏️ Edit & re-run**. You get the same form, already filled in. Change the text, settings or tab, or swap or remove files; anything you don't replace is kept. It cooks again in the same folder; render the MP4 again afterwards.
 
 **In Claude Code:** just ask, e.g. *"make a tab video of this solo, audio is solo.mp3, tab is solo.gp5, logo.png is the band logo"*. The skill's `SKILL.md` tells Claude how to run everything.
@@ -88,7 +90,9 @@ Changed your mind? Open any video and press **✏️ Edit & re-run**. You get th
 {
   "style": { "guitarText": "@yourname" },
   "cacheDir": "~/.cache/guitar-tab-video",
-  "transcribePython": "~/.cache/guitar-tab-video/venv-tabs/bin/python"
+  "transcribePython": "~/.cache/guitar-tab-video/venv-tabs/bin/python",
+  "customPrompt": "",
+  "customModel": ""
 }
 ```
 

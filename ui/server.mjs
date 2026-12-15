@@ -308,6 +308,62 @@ const STEPS = {
     writeSong(job, s);
     job.ver = (job.ver || 0) + 1;
   },
+  // The person's custom instructions, applied on top of the skill by a headless Claude agent.
+  // It may read the skill and HyperFrames docs, edit only this video's song.json / project files,
+  // and run exactly one command: the rebuild. Nothing else (no other shell, no edits to the skill).
+  async custom(job) {
+    const ask = (job.opts.customPrompt || "").trim();
+    if (!ask) return;
+    const ROOT = path.resolve(SK, "..");
+    const HFDIR = path.resolve(path.dirname(HF), "..");
+    const rebuild = `node ${path.join(SK, "build.mjs")} song.json --out project`;
+    const prompt = `You are customizing ONE guitar tab video, on top of the guitar-tab-video skill.
+
+Read the skill first: ${ROOT}/SKILL.md, plus ${ROOT}/references/song-format.md (song.json) and ${ROOT}/references/style.md (the look).
+Style keys and defaults: ${ROOT}/scripts/lib/geometry.mjs (DEFAULT_STYLE). How a scene is built: ${ROOT}/scripts/build.mjs.
+HyperFrames rules, if you edit compositions: ${HFDIR}/SKILL.md.
+
+This video's folder is the current directory:
+- song.json: the timed notes, header text and a "style" object of overrides. Changes here survive every rebuild, so prefer them: per-note "label", techniques, the style keys.
+- project/: the HyperFrames project built from song.json (index.html, compositions/*.html). Every rebuild overwrites it. Edit it only for things song.json can't express. Do it AFTER your last rebuild.
+- input/: the person's uploads. Do not touch them.
+
+To rebuild after editing song.json, run exactly: ${rebuild}
+
+How this runs: you are one step of the pipeline. Right after you, the pipeline runs the HyperFrames check and takes snapshot frames, so don't try to run those (they're blocked). You run again after every rebuild (cook, re-run, timing shift), so edits you make in project/ are re-applied each time.
+
+Rules:
+- Edit only files in this folder. Never edit the skill.
+- Don't render, install, download, or change the audio timing unless asked.
+- Keep every composition valid for HyperFrames: one paused GSAP timeline per composition, registered in window.__timelines; deterministic (no Math.random, no timers).
+- If something can't be done with these limits, say so plainly.
+
+The person's request:
+"""
+${ask}
+"""
+
+End with 2-5 short lines on exactly what you changed (or what you couldn't do and why).`;
+    const songBefore = fs.statSync(songPath(job)).mtimeMs;
+    const args = ["-p", prompt, "--output-format", "json",
+      "--allowedTools", "Read", "Glob", "Grep", "Edit", "Write", `Bash(${rebuild})`,
+      "--add-dir", ROOT, "--add-dir", HFDIR,
+      "--disallowedTools", `Edit(/${ROOT}/**)`, `Write(/${ROOT}/**)`, `Edit(/${HFDIR}/**)`, `Write(/${HFDIR}/**)`,
+      `Edit(/${path.join(job.dir, "input")}/**)`, `Write(/${path.join(job.dir, "input")}/**)`];
+    if (CONFIG.customModel) args.push("--model", CONFIG.customModel);
+    const r = await run(job, "custom instructions (Claude agent)", CLAUDE || "claude", args, {
+      json: true,
+      env: { PATH: `${path.dirname(process.execPath)}:${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` },
+    });
+    if (r.is_error || r.result == null) throw new Error(`the custom-instructions agent failed: ${String(r.result || r.subtype || "no answer").slice(0, 300)}`);
+    job.custom = { summary: String(r.result).trim().slice(-1500), denied: (r.permission_denials || []).map((d) => d.tool_name), secs: Math.round((r.duration_ms || 0) / 1000) };
+    // edited song.json but forgot to rebuild: rebuild so the video matches
+    const neck = path.join(job.dir, "project/compositions/neck.html");
+    if (fs.statSync(songPath(job)).mtimeMs > songBefore && (!fs.existsSync(neck) || fs.statSync(songPath(job)).mtimeMs > fs.statSync(neck).mtimeMs)) {
+      await run(job, "rebuild after custom edits", "node", [path.join(SK, "build.mjs"), "song.json", "--out", "project"], { json: true });
+    }
+    job.ver = (job.ver || 0) + 1;
+  },
   async report(job) {
     await run(job, "sync report", PY, [path.join(SK, "sync.py"), "report", "song.json", "--png", "sync.png"]);
     job.sync = { mode: "audio", pitchMatch: null };
@@ -486,7 +542,20 @@ async function startRead(files, model) {
 const pubRead = (r) => ({ id: r.id, status: r.status, pages: r.pages, elapsed: Math.round(((r.finished || Date.now()) - r.started) / 1000), text: r.text, meta: r.meta, notes: r.notes, techniques: r.techniques, warnings: r.warnings, error: r.error });
 
 // ---------------------------------------------------------------- new video / re-run: read the form
-const cookSteps = (job) => (job.opts.generate ? ["transcribe", "report", "build", "check", "snapshot", "pdf"] : ["parse", "sync", "build", "check", "snapshot", "pdf"]);
+const withCustom = (job, steps) => (job.opts.customPrompt ? steps.flatMap((x) => (x === "build" ? ["build", "custom"] : [x])) : steps);
+const cookSteps = (job) => withCustom(job, job.opts.generate ? ["transcribe", "report", "build", "check", "snapshot", "pdf"] : ["parse", "sync", "build", "check", "snapshot", "pdf"]);
+
+// "Use for every new video": keep the custom instructions in config.json (customPrompt)
+function saveDefaultPrompt(text) {
+  const f = path.join(SKILL_DIR, "config.json");
+  let c = {};
+  try {
+    c = JSON.parse(fs.readFileSync(f, "utf8"));
+  } catch {}
+  c.customPrompt = text;
+  fs.writeFileSync(f, JSON.stringify(c, null, 2) + "\n");
+  CONFIG.customPrompt = text;
+}
 
 // Turns the form into { inputs, opts }. `prev` is the job being re-run: anything not sent again is kept.
 async function jobFromForm(form, dir, prev) {
@@ -552,7 +621,9 @@ async function jobFromForm(form, dir, prev) {
     tabSource: g("tabSource") || (prev && !tabFile && !tabText.trim() ? prev.opts.tabSource ?? null : null),
     part: g("part") === "all" ? "all" : "lead",
     separator: g("separator") === "roformer" ? "roformer" : "demucs",
+    customPrompt: String(form.get("customPrompt") || "").trim().slice(0, 4000),
   };
+  if (g("customDefault") === "on") saveDefaultPrompt(opts.customPrompt);
   return { inputs, opts };
 }
 
@@ -565,7 +636,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && (p === "/" || p === "/index.html")) return serveFile(req, res, path.join(HERE, "index.html"));
 
     if (req.method === "GET" && p === "/api/defaults") {
-      return send(res, 200, { guitarText: CONFIG.style.guitarText ?? "", transcribe: !!(CONFIG.transcribePython && fs.existsSync(CONFIG.transcribePython)) });
+      return send(res, 200, { guitarText: CONFIG.style.guitarText ?? "", customPrompt: CONFIG.customPrompt ?? "", transcribe: !!(CONFIG.transcribePython && fs.existsSync(CONFIG.transcribePython)) });
     }
 
     if (req.method === "GET" && p === "/api/jobs") {
@@ -669,7 +740,7 @@ const server = http.createServer(async (req, res) => {
       job.inputs = got.inputs;
       job.opts = got.opts;
       job.shiftTotal = 0;
-      for (const k of ["sync", "parse", "transcribe", "check", "build", "snaps", "pdf"]) delete job[k];
+      for (const k of ["sync", "parse", "transcribe", "check", "build", "snaps", "pdf", "custom"]) delete job[k];
       if (job.mp4) {
         job.oldMp4 = job.mp4; // the file stays on disk until the next render replaces it
         job.mp4 = null;
@@ -695,14 +766,14 @@ const server = http.createServer(async (req, res) => {
         const by = Number(body.by);
         if (!by || Math.abs(by) > 5) return send(res, 400, { error: "Shift by a few hundredths of a second, e.g. 0.05." });
         job.opts.shiftBy = by;
-        pipeline(job, ["shift", "build", "check", "snapshot", "pdf"]);
+        pipeline(job, withCustom(job, ["shift", "build", "check", "snapshot", "pdf"]));
       } else if (action === "resync") {
         if ("from" in body) job.opts.from = num(body.from);
         if ("to" in body) job.opts.to = num(body.to);
         if ("quantize" in body) job.opts.quantize = !!body.quantize;
         if ("pins" in body) job.opts.pins = String(body.pins || "").split(/[\s,]+/).filter((x) => /^\d+=\d+(\.\d+)?$/.test(x));
         job.shiftTotal = 0;
-        pipeline(job, ["sync", "build", "check", "snapshot", "pdf"]);
+        pipeline(job, withCustom(job, ["sync", "build", "check", "snapshot", "pdf"]));
       } else if (action === "pdf") {
         pipeline(job, ["pdf"]);
       } else if (action === "render") {

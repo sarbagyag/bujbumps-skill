@@ -7,5 +7,7 @@
   "hyperframesCli": "~/.claude/skills/hyperframes/scripts/plugin-cli.mjs",
   "python": "python3",
   "claude": "claude",
-  "ytdlp": "yt-dlp"
+  "ytdlp": "yt-dlp",
+  "customPrompt": "",
+  "customModel": ""
 }

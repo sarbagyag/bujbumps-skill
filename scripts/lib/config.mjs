@@ -27,5 +27,9 @@ export function loadConfig() {
     ytdlp: process.env.YTDLP || c.ytdlp || "yt-dlp",
     // your default look, e.g. {"guitarText": "@yourhandle"}; song.json "style" still wins
     style: c.style || {},
+    // custom instructions applied on top of the skill to every new video (UI: "Use for every new video")
+    customPrompt: c.customPrompt || "",
+    // model for the custom-instructions agent; empty = Claude Code's default
+    customModel: c.customModel || "",
   };
 }
